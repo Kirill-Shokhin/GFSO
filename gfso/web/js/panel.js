@@ -236,10 +236,10 @@ export function actions({d, acts, vr}) {
     // holder's) where that name is yours, else as the session itself
     const checker = v => owns(acts?.checks?.[v]) ? acts.checks[v] : as(null);
     const moves = [
-        // …his own record of the check only where his word IS the check (`my_record.is_the_verdict`: he keeps the check, §10.2);
-        // where the validator or a named party checks it his act is the signature alone, Pass|Fail over their report — offered
+        // …his own record only where the check waits on him (`my_record.asks_him`: he keeps it, §10.2, or it was left to him);
+        // everywhere else his act is the signature alone, Pass|Fail over the validator's or a named party's report — offered
         // everywhere, the form read as owing the validator's work (the author, 12-02: «я же не валидатор? … зачем это все?»)
-        can(s, 'V') && d.my_record?.is_the_verdict && [checker('record_verdict'), btn('btn-muted', 'Record verdict', 'verdict', {...id, as: checker('record_verdict')})],
+        can(s, 'V') && d.my_record?.asks_him && [checker('record_verdict'), btn('btn-muted', 'Record verdict', 'verdict', {...id, as: checker('record_verdict')})],
         // ONE AI verb, dispatched by the node's state: undecomposed → author; decomposed → one refine round.
         // AI review is the standalone L2 door — hand-authored graphs never pass decompose's semantic pass.
         ...can(s, 'D') ? [ownsAny('decompose') && [may('decompose'), btn('btn-purple', 'Decompose', 'decompose', id)],

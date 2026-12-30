@@ -989,7 +989,8 @@ encoding is where they show, or are engine gaps.)*
    FAIL naming the tree under the current packet version decides it, whatever came after: a validator's or his hand's
    record, or his FAIL signal over a delivery of it (`fails_on_this_version`). A FAIL forces rework. Else the last
    validator PASS by ledger position stands, of a run claimed in the current generation; `log_at` is shared by two
-   checks with no signal between, so it orders nothing. A record names the tree its run's claim named when the run
+   checks with no signal between, so it orders nothing. At a goal the system accepts for the person and a machine
+   executes, his own recorded PASS on the delivery stands too, for his signature alone (`his_own_check`). A record names the tree its run's claim named when the run
    began (`ValidationClaim.tree`), never the place as it stands when the run lands. A run of an earlier round is not
    recorded at his seam at all (`StaleRun`). So a DELIVER of a tree is refused while no check of it stands, or a
    FAIL does, naming the failed criteria and the lift: rework, commit, have the tree checked. `validate_result` on

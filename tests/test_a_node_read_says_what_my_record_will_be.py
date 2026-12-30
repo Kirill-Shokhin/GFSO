@@ -1,6 +1,6 @@
 """A node read for a caller says what his record will be there (`get_task`'s `my_record`): whether his `record_verdict`
 and PASS decide it with no other record owed, whether he checks it himself (`validation.checks_it_himself`), and whose
-record the PASS waits on — read off the gates' own answers (`Engine.checker`, the issuer), so the page says «you check
+record the PASS waits on, and whether the check of this delivery waits on him (`asks_him`) — read off the gates' own answers (`Engine.checker`, the issuer), so the page says «you check
 it yourself» exactly where his PASS stands, and not at an internal node another holder self-verifies."""
 from __future__ import annotations
 
@@ -41,19 +41,19 @@ def _agrees(e, p, who, mine, tid=SEAM):
 def test_a_seam_he_checks_himself(tmp_path):
     e, _ = _issued(tmp_path, checker=None, holder=HUMAN)
     _delivers(e, holder=HUMAN)
-    _agrees(e, PAGE, "user", {"is_the_verdict": True, "checks_it_himself": True, "decided_by": "user"})
+    _agrees(e, PAGE, "user", {"is_the_verdict": True, "asks_him": True, "checks_it_himself": True, "decided_by": "user"})
 
 
 def test_a_seam_whose_check_he_gave_the_validator(tmp_path):
     e, _ = _issued(tmp_path)
     _delivers(e)
-    _agrees(e, PAGE, "user", {"is_the_verdict": False, "checks_it_himself": False, "decided_by": "validator"})
+    _agrees(e, PAGE, "user", {"is_the_verdict": False, "asks_him": False, "checks_it_himself": False, "decided_by": "validator"})
 
 
 def test_a_seam_with_a_named_party(tmp_path):
     e, _ = _issued(tmp_path, checker=HUMAN)
     _delivers(e)
-    _agrees(e, PAGE, "user", {"is_the_verdict": False, "checks_it_himself": False, "decided_by": HUMAN})
+    _agrees(e, PAGE, "user", {"is_the_verdict": False, "asks_him": False, "checks_it_himself": False, "decided_by": HUMAN})
 
 
 def _internal(tmp_path):
@@ -78,19 +78,19 @@ CONSOLE_H = CONSOLE._replace(name=HUMAN, signs_as=(HUMAN,))
 def test_an_internal_node_nobody_appointed_a_checker_for_is_not_his_to_decide(tmp_path):
     """The reported case: «self» there is its holder's self-check, not the person's."""
     e = _internal(tmp_path)
-    _agrees(e, PAGE, "user", {"is_the_verdict": False, "checks_it_himself": False, "decided_by": HUMAN}, PART)
+    _agrees(e, PAGE, "user", {"is_the_verdict": False, "asks_him": False, "checks_it_himself": False, "decided_by": HUMAN}, PART)
 
 
 def test_an_internal_node_is_its_holders_to_decide(tmp_path):
     e = _internal(tmp_path)
-    _agrees(e, CONSOLE_H, HUMAN, {"is_the_verdict": True, "checks_it_himself": False, "decided_by": HUMAN}, PART)
+    _agrees(e, CONSOLE_H, HUMAN, {"is_the_verdict": True, "asks_him": True, "checks_it_himself": False, "decided_by": HUMAN}, PART)
 
 
 def test_a_node_he_does_not_issue(tmp_path):
     """Its executor reads the seam the person checks himself: «self» there is the issuer's, not his."""
     e, _ = _issued(tmp_path, checker="self")
     _delivers(e)
-    _agrees(e, CONSOLE, HOLDER, {"is_the_verdict": False, "checks_it_himself": False, "decided_by": "user"})
+    _agrees(e, CONSOLE, HOLDER, {"is_the_verdict": False, "asks_him": False, "checks_it_himself": False, "decided_by": "user"})
 
 
 def test_a_caller_who_signs_nothing_reads_no_record_of_his(tmp_path):

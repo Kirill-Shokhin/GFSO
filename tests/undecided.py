@@ -10,8 +10,9 @@ import gfso.delegate as D
 import gfso.tools as T
 import gfso.validate as VAL
 from gfso import issuer as I
-from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import State, TaskId
+from gfso.config import SYSTEM
+from gfso.core.protocol.procedure import probe_id, probes_from
+from gfso.core.types import AgentId, Criteria, Spec, State, TaskId
 from tests.disputes import as_the_person
 from tests.engines import _admit, _engine, _FakeLLM, _kid
 from tests.support import BREAKS, committed, criterion, until
@@ -57,6 +58,18 @@ CUT = {"timed_out": True, "whole": True, "note": "did not finish within 60 s"}
 ABSENT = {"matched": False, "rc": 127, "out": "bash: mytool: command not found", "printed": "bash: mytool: command not found"}
 
 
+def held_by(name: str, kind: str):
+    """A goal the system accepts for the person, executed by `name`: a machine, an `external` agent, or a `human` on no roster."""
+    def goal(e) -> None:
+        """It issued."""
+        if kind != "human":
+            e.workforce.publish_roster({**dict(_ROLES), name: kind})
+        e.assign_task(ROOT, Spec(description="the goal", criteria=(Criteria("ka", "A holds", check=probes_from(KA)),)),
+                      AgentId(name), issuer=AgentId(SYSTEM))
+        e.wait_idle()
+    return goal
+
+
 class Run:
     """A project whose goal, or whose part `root.a`, stands delivered on one committed tree and is validated by a scripted
     validator; its machine issuer gives its answers in turn, the last for ever. `goal`: what makes the goal, in place of
@@ -86,6 +99,12 @@ class Run:
         """The same tree delivered by its executor, or `tree`, the contract consented to first."""
         _deliver(self.e, tree or self.tree, tid=self.node)
         self.e.wait_idle()
+
+    def delivered_by_hand(self, who: str) -> None:
+        """The goal consented to and delivered by `who`, no commit of it recorded."""
+        for s, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
+            assert T.signal(self.e, "root", s, who, **kw)["accepted"]
+            self.e.wait_idle()
 
     def validated(self, *reports: str) -> str:
         """The system's validation until it has no more to ask: a first ask and its one re-ask at most."""

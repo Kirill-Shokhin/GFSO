@@ -22,7 +22,7 @@ from gfso.decompose import artifact as A
 from gfso.engine import FREE_ANSWERS
 from tests.disputes import as_the_person
 from tests.support import BREAKS, REGISTER, committed
-from tests.undecided import (ABSENT, KA, KB, OPEN, READ, ROOT, UNSEEN, Run, check, held_for_the_person, holds, kept, reissue,
+from tests.undecided import (ABSENT, KA, KB, OPEN, READ, ROOT, UNSEEN, Run, check, held_by, held_for_the_person, holds, kept, reissue,
                              repin, report, seconds)
 
 
@@ -305,17 +305,49 @@ def test_a_criterion_the_report_left_out_is_said_as_the_instruments_gap(tmp_path
 
 
 def test_every_move_his_step_offers_is_one_the_door_takes(tmp_path):
-    """A PASS on his own record is refused at this goal, so recording one is not offered; rewording is, as how he accepts it."""
+    """Rewording comes first, and recording his own verdict is how he accepts the delivery as it stands."""
     run = Run(tmp_path, KA, part=False)
     run.validated(report(ka=READS))
     run.machine(reissue(kept(KA)))
     run.swept()
     step = held_for_the_person(run, "how you accept the delivery as it stands")
-    assert [m.verb for m in run.e.undecided_lifts(ROOT)] == ["edit_criteria", "signal"]
-    assert "record_verdict" not in step["directive"], step["directive"]
+    assert [m.verb for m in run.e.undecided_lifts(ROOT)] == ["edit_criteria", "record_verdict", "signal"]
+    assert "record_verdict" in step["directive"], step["directive"]
     as_the_person(TL.TOOLS["edit_criteria"], run.e, "root", [{**KA, "description": "A holds; case does not matter"}], agent="user")
     run.e.wait_idle()
     assert run.state() == State.OFFERED
+    run.e.stop()
+
+
+@pytest.mark.parametrize("kind", ["human", "external"])
+def test_every_move_his_step_offers_is_one_the_door_takes_whoever_executes(tmp_path, kind):
+    """Where no machine executes, a PASS on his own record is refused, so recording one is not offered; what is offered moves
+    the goal."""
+    run = Run(tmp_path, KA, part=False, goal=held_by("colleague", kind), deliver=False)
+    run.delivered_by_hand("colleague")
+    run.validated(report(ka=READS))
+    run.machine(reissue(kept(KA)))
+    run.swept()
+    step = held_for_the_person(run, "DECIDE on 'root'")
+    assert {m.verb for m in run.e.undecided_lifts(ROOT)} == {"revise", "edit_criteria", "signal"}
+    assert "record_verdict" not in step["directive"], step
+    as_the_person(TL.TOOLS["edit_criteria"], run.e, "root", [{**KA, "description": "A holds; case does not matter"}], agent="user")
+    run.e.wait_idle()
+    assert run.state() == State.OFFERED
+    run.e.stop()
+
+
+def test_past_the_bound_his_step_says_how_he_accepts_the_delivery(tmp_path):
+    """No PASS is admitted in ESCALATED (§12.4): rewording is how he accepts it, and his step says so."""
+    run = Run(tmp_path, KA, part=False)
+    run.validated(report(ka=READS))
+    run.machine(reissue(kept(KA)))
+    run.swept()
+    assert "reword it to say what does not matter" not in run.persons_step()["directive"], "…said once, of his record"
+    run.lapse()
+    step = run.persons_step()
+    assert "record_verdict" not in {m.verb for m in run.e.undecided_lifts(ROOT)}
+    assert "how you accept the delivery as it stands: reword it" in step["directive"], step
     run.e.stop()
 
 

@@ -8,6 +8,7 @@ POLICY about what may be recorded stays with each caller, where it belongs.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
@@ -183,6 +184,33 @@ def store_verdict(storage, task_id: TaskId, task, verdict: str, failed_criteria,
             _remember_refuted_versions(storage, task_id, task, failed_criteria, validated)
         if of_record:
             storage.store_exec_verdict(task_id, json.dumps(rec, default=str))
+
+
+class Supposed:
+    """`base` read through, a node's records written HERE read in place of its own and never written to it: what the gate
+    would answer over a verdict nobody has recorded (`Engine.refusal_on_his_record`)."""
+
+    def __init__(self, base):
+        self._base, self._critiques, self._verdicts, self.one_write = base, {}, {}, contextlib.nullcontext()
+
+    def __getattr__(self, name):
+        return getattr(self._base, name)
+
+    def kept(self, key, read, *a, **kw):
+        """Read anew: an answer over the supposed record is never kept as the project's."""
+        return read()
+
+    def store_critique(self, task_id, critique_json) -> None:
+        self._critiques[task_id] = critique_json
+
+    def get_critique(self, task_id):
+        return self._critiques[task_id] if task_id in self._critiques else self._base.get_critique(task_id)
+
+    def store_exec_verdict(self, task_id, verdict_json) -> None:
+        self._verdicts[task_id] = verdict_json
+
+    def get_exec_verdict(self, task_id):
+        return self._verdicts[task_id] if task_id in self._verdicts else self._base.get_exec_verdict(task_id)
 
 
 def observations(storage, task_id: TaskId) -> list:

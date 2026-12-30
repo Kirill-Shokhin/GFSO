@@ -54,7 +54,7 @@ from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_ano
 from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, cites, counted, names, progress
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
                     consented_on_current_version, standing_block, resolved_on_current_version, on_current_version)
-from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
+from .verdicts import (Supposed, observations, store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
 from .frontier import (CHECKS_RUNNING, Frontier, listed, plain,
                        uncovered)
@@ -1633,7 +1633,14 @@ class Engine:
         t = self._graph.get_task(TaskId(str(task_id)))
         return self.guards_his_word(task_id) and (not self._systems_over(task_id) or t is not None and (
             t.state in STANDING and self.held_above(task_id)
-            or t.state == State.VALIDATING and (self.left_to_him(task_id) or bool(self.asked_of_him(task_id)))))
+            or t.state == State.VALIDATING and (self.left_to_him(task_id) or bool(self.asked_of_him(task_id))
+                                                or self.stands_on_his_check(t))))
+
+    def stands_on_his_check(self, t: Task) -> bool:
+        """Does a PASS on this delivery rest on the person's own check alone (`validation.his_own_check`) — a signature the
+        system cannot give for him?"""
+        return (observation_blocker(self._graph, t, self._audit) is None
+                and observation_blocker(self._graph, t, self._audit, self._graph.issuer_of(t.id)) is not None)
 
     def left_to_him(self, task_id) -> bool:
         """Is this undecided delivery the person's to answer in the system's place — left to him in words, or by turns of the
@@ -1678,11 +1685,17 @@ class Engine:
         more = lambda n, cap: f"; and {n - cap} more — `get_verdict(task_id={t.id})` reads them all" if n > cap else ""
         if not lines:      # …where the read carries the lines itself (`get_verdict`): the ask alone, not them twice
             seen = []
-        return (f"The verdict on '{t.id}' is the person's: show them {self.named_checker(t.id) or 'the validator'}'s "
-                f"verdict on each criterion"
+        by = str(rec.get("validator") or "")
+        whose = ("their own" if by in PERSONS_NAMES else
+                 f"{by if by and rec.get('by_hand') else self.named_checker(t.id) or 'the validator'}'s")
+        return (f"The verdict on '{t.id}' is the person's: show them {whose} verdict on each criterion"
                 + (f" — {'; '.join(seen[:12])}{more(len(seen), 12)}" if seen else
                    " (`per_criterion` here)" if not lines else " (the step that asks for it names each)")
-                + f" — ask them, and sign what they decide: `signal(task_id={t.id}, signal=<PASS or FAIL>)`, or they sign on their page")
+                + f" — ask them, and sign what they decide: "
+                + (f"`signal(task_id={t.id}, signal=<PASS or FAIL>)`" if self.refusal_for(t.id, Signal.PASS, AgentId(PERSON)) is None else
+                   f"`signal(task_id={t.id}, signal=FAIL)`"
+                   + (f"; or {self._own_record(t.id, PERSON).say}" if self.refusal_on_his_record(t.id, PERSON) is None else ""))
+                + ", or they sign on their page")
 
     def give_users_plan(self, root_id, closed: bool = True) -> None:
         """Record that the plan just built under `root_id` was the user's, handed in whole — or, not `closed`, its cut
@@ -2518,29 +2531,17 @@ class Engine:
                     f"record the canon asks for, and this verb takes it.)")
         return None
 
-    def record_reviewer_verdict(self, task_id: TaskId, verdict: str, failed_criteria: list,
-                                reviewer: str, observed: Optional[dict] = None) -> list[str]:
-        """The HUMAN counterpart of validate_result's record: an independent reviewer's verdict on
-        the node's CURRENT delivery (feeds the same self-pass gate). The engine REFUSES a reviewer
-        who IS the node's executor — recording a verdict on your own work would open the
-        verifier≠executor gate from the inside (§16.13 IC; visibility ≠ enforcement: the refusal is
-        here, not in a prompt). FAIL requires failed_criteria (Inv-3). Returns the pinned probe ids said both `held`
-        and `failing` — read not holding."""
-        task = self._graph.get_task(task_id)
-        if task is None:
-            raise ValueError(f"unknown task {task_id}")
-        if verdict not in (Verdict.PASS, Verdict.FAIL):
-            raise ValueError(f"verdict must be PASS or FAIL, got {verdict!r}")
-        if verdict == Verdict.FAIL and not failed_criteria:
-            raise ValueError("FAIL requires failed_criteria (Inv-3: a FAIL is never criteria-less)")
+    def record_refusal(self, task: Task, verdict: str, reviewer) -> Optional[str]:
+        """Why the hand door takes no `verdict` of `reviewer`'s on `task` now, whatever he observed, or None: the door's own
+        refusals, read by it and by what asks it unsent (`refusal_on_his_record`)."""
         # A VERDICT IS ABOUT A DELIVERY THAT IS STILL BEING VALIDATED. On a settled node this recorded
         # happily, answered `recorded: true`, changed nothing, and then told the caller to signal —
         # which the FSM refuses, because a terminal state admits no signal (§12.4). Two false things
         # in one reply, and the second sends the reader after a move that cannot be made. The only
         # route back to validating a settled node is REOPEN, and it has its own gate (§12.14 finality).
         if task.state in TERMINAL_STATES:
-            raise ValueError(
-                f"{task_id} is {task.state.name} — a settled node is not being validated, so a verdict "
+            return (
+                f"{task.id} is {task.state.name} — a settled node is not being validated, so a verdict "
                 f"about it changes nothing and no signal follows it (§12.4 admits none from a "
                 f"terminal state). If the result must be re-validated, `reopen` it first — that is the "
                 f"one route back, and it refuses a node the graph has already built on.")
@@ -2557,8 +2558,8 @@ class Engine:
         # makes the record about an earlier delivery". The generation stamp cannot carry that alone —
         # it moves at the rework, so a verdict written AFTER the move looks fresh.
         if task.state != State.VALIDATING:
-            raise ValueError(
-                f"{task_id} is {task.state.name} — there is no delivery standing to be validated: a verdict "
+            return (
+                f"{task.id} is {task.state.name} — there is no delivery standing to be validated: a verdict "
                 f"belongs to a DELIVERY (§10.2), recorded while the node is VALIDATING — wait for its next DELIVER")
         # THE SEAM IS WHERE INDEPENDENCE IS OWED — §10.3, and only there. On an INTERNAL node
         # (its Del is its parent's) the canon says the executor self-verifies, and its guarantee is
@@ -2570,16 +2571,35 @@ class Engine:
         # one. On a seam this still refuses; on an internal node the self-verdict is recorded, with
         # what was observed, which is exactly what §10.3 asks a self-verifying node to carry.
         if (why := self.reviewer_refused(task, reviewer)) is not None:
-            raise ValueError(why)
+            return why
         # …AND A PASS ON A WHOLE WAITS FOR ITS PARTS, as the instrument's door does (`validate_result`): what a
         # whole's check runs includes every DONE part's procedure (`parts_procedure`), so a PASS made while a part is
         # still open demanded nothing of it, and it stood after the part passed (critic r2, 2026-10-04). A FAIL needs
         # no wait — a refutation is a verdict already. Lifted by settling the parts, the issuer's own moves.
-        if verdict == Verdict.PASS and whole_waits_for_its_parts(self._graph, task) and (_open := self.joins.open_parts(task_id)):
-            raise ValueError(f"not recording a PASS on {task_id} yet: it aggregates parts that have not passed — "
-                             + ", ".join(f"'{c.id}' is {c.state.name}" for c in _open)
-                             + ". Its check runs their pinned procedure over this delivery once they have; "
-                               "settle them first (`next_steps`), or record a FAIL if this delivery already fails")
+        if verdict == Verdict.PASS and whole_waits_for_its_parts(self._graph, task) and (_open := self.joins.open_parts(task.id)):
+            return (f"not recording a PASS on {task.id} yet: it aggregates parts that have not passed — "
+                    + ", ".join(f"'{c.id}' is {c.state.name}" for c in _open)
+                    + ". Its check runs their pinned procedure over this delivery once they have; "
+                      "settle them first (`next_steps`), or record a FAIL if this delivery already fails")
+        return None
+
+    def record_reviewer_verdict(self, task_id: TaskId, verdict: str, failed_criteria: list,
+                                reviewer: str, observed: Optional[dict] = None) -> list[str]:
+        """The HUMAN counterpart of validate_result's record: an independent reviewer's verdict on
+        the node's CURRENT delivery (feeds the same self-pass gate). The engine REFUSES a reviewer
+        who IS the node's executor — recording a verdict on your own work would open the
+        verifier≠executor gate from the inside (§16.13 IC; visibility ≠ enforcement: the refusal is
+        here, not in a prompt). FAIL requires failed_criteria (Inv-3). Returns the pinned probe ids said both `held`
+        and `failing` — read not holding."""
+        task = self._graph.get_task(task_id)
+        if task is None:
+            raise ValueError(f"unknown task {task_id}")
+        if verdict not in (Verdict.PASS, Verdict.FAIL):
+            raise ValueError(f"verdict must be PASS or FAIL, got {verdict!r}")
+        if verdict == Verdict.FAIL and not failed_criteria:
+            raise ValueError("FAIL requires failed_criteria (Inv-3: a FAIL is never criteria-less)")
+        if (why := self.record_refusal(task, verdict, reviewer)) is not None:
+            raise ValueError(why)
         # The human's own words, stored per criterion exactly where a machine verdict stores its
         # probes — so "who accepted this, and on what" is answerable from the record either way.
         # WHICH criterion failed, from the payload that says which. This painted EVERY observed
@@ -4472,7 +4492,8 @@ class Engine:
     def mover(self, node, role: Optional[str]) -> Optional[str]:
         """Who makes a move on `node` without being asked — the party it is locked to (`mode_holder`), or the system party
         where it issues for the person, his door open beside it — or None: it waits on its owner."""
-        issues = node and role == "issuer" and self._systems_over(node) and not self.held_above(node)
+        issues = (node and role == "issuer" and self._systems_over(node) and not self.held_above(node)
+                  and not self.check_waits_on(node, PERSON))
         return SYSTEM if issues else self.mode_holder(node, role)
 
     def owner_of(self, node, role: Optional[str]) -> Optional[str]:
@@ -5003,7 +5024,7 @@ class Engine:
                 f"{self.undecided_said(task_id)} — {self.undecided_moves(task_id)}.")
 
     def refusal_for(self, task_id: TaskId, signal: Signal, signer: Optional[AgentId] = None,
-                    spec: Optional[Spec] = None) -> Optional[Refusal]:
+                    spec: Optional[Spec] = None, graph: Optional[Graph] = None) -> Optional[Refusal]:
         """Would this signal be refused here, and why — the machine's own answer, asked without sending (§12.16 (ii)
         names a refusal by the requirement it operationalizes). ONE dry run over the gate the loop runs: the state, the
         rules above the FSM (`rule_refusal`), the signer (`signer_refusal`), the transition's guard. A surface that
@@ -5012,13 +5033,17 @@ class Engine:
         The payload is what a caller would send to make the move at all — a live deadline and the standing contract on
         an ASSIGN, a criterion of the contract on a FAIL — so what comes back is a refusal of the MOVE, not of an empty
         message. `signer` None asks as the party the move belongs to; `spec`, an ASSIGN's new contract — a revision asked
-        before an act that must not write half of itself (the issuer's remap with the child's revision, critic r17)."""
-        t = self._graph.get_task(task_id)
+        before an act that must not write half of itself (the issuer's remap with the child's revision, critic r17).
+        `graph`: over what records, by default the project's (`refusal_on_his_record`)."""
+        graph = graph or self._graph
+        t = graph.get_task(task_id)
         if t is None or signal not in available_signals(t.state):
             return Refusal(kind="state", why=not_admissible_here(signal, t.state) if t else f"no task '{task_id}'")
         role = required_role(signal)
         source = signer or (self._graph.issuer_of(task_id) if role == Role.ISSUER else t.assignee if role == Role.EXECUTOR
                             else None)
+        if signer is None and signal == Signal.PASS and self.stands_on_his_check(t):
+            source = persons_over(source)
         terminal = t.state in TERMINAL_STATES
         sd = SignalData(signal=signal, task_id=task_id, source=source,
                         spec=None if terminal else (spec or t.spec) if signal == Signal.ASSIGN else None,
@@ -5028,19 +5053,54 @@ class Engine:
                         failed_criteria=tuple(c.name for c in t.spec.criteria[:1]) if signal == Signal.FAIL else (),
                         result="the delivered result" if signal == Signal.DELIVER else None,
                         justification="why the contract stands" if signal == Signal.REJECT_CHALLENGE else None)
-        if why := signer_refusal(self._graph, task_id, signal, source):
+        if why := signer_refusal(graph, task_id, signal, source):
             return Refusal(kind="role", why=why)
         if spec is not None and signal == Signal.ASSIGN:
             try:
                 refuse_a_contract_that_pins_nothing(self._graph, task_id, spec)   # what `_revise` refuses first
             except ValueError as ex:
                 return Refusal(kind="rule", why=str(ex))
-        if why := rule_refusal(sd, self._graph, self._audit):
+        if why := rule_refusal(sd, graph, self._audit):
             return Refusal(kind="rule", why=why)
-        if transition(t.state, sd, _guard_context(self._graph, self._audit, task_id, t.state)) is None:
+        if transition(t.state, sd, _guard_context(graph, self._audit, task_id, t.state)) is None:
             return Refusal(kind="guard", why=(self.reopen_refusal(task_id) if terminal and signal == Signal.ASSIGN
                                               else None) or not_admissible_here(signal, t.state))
         return None
+
+    def refusal_on_his_record(self, task_id: TaskId, who) -> Optional[Refusal]:
+        """Would `who`'s PASS be refused once his own verdict PASS stands on this delivery, and why — None where the doors
+        take both. THE ONE ANSWER to «does his record accept it»: the record's door asked unsent (`record_refusal`), then the
+        gate itself (`refusal_for`) over the records as his would leave them (`Supposed`). A condition written beside the
+        gate offered what it refused in two rounds of this very offer."""
+        t = self._graph.get_task(task_id)
+        if t is None or (why := self.record_refusal(t, Verdict.PASS, who)) is not None or self.record_waits(task_id):
+            return Refusal(kind="record", why=f"no node '{task_id}'" if t is None else why or "an instrument is validating it now")
+        graph = Graph(supposed := Supposed(self._storage))
+        vars(graph).update({k: v for k, v in vars(self._graph).items() if not k.startswith("_")})    # …all its host published on it
+        made = {"validator": str(who), "by_hand": True, "verdict": Verdict.PASS, "log_at": None}
+        store_verdict(supposed, task_id, t, Verdict.PASS, (), str(who), generation_of_task(t), len(self._audit),
+                      per_criterion=[{"criterion": c.name, "verdict": "pass"} for c in t.spec.criteria], by_hand=True,
+                      tree=(self.delivered(task_id) or (None,))[0], of_record=_of_record_by(graph, self._audit, t, made))
+        return self.refusal_for(task_id, Signal.PASS, AgentId(str(who)), graph=graph)
+
+    def record_waits(self, task_id: TaskId) -> bool:
+        """Does the hand door wait for an instrument validating this delivery now, that instrument its check?"""
+        return self.claims.validation_in_flight(task_id) and self.instrument_checks(task_id)
+
+    def check_waits_on(self, task_id: TaskId, who) -> bool:
+        """Does the check of this delivery wait on `who`? The doors take his PASS on a record of his own
+        (`refusal_on_his_record`), and refuse it without one — or he keeps the check and has made none. Not while a machine
+        still owes its answer: the validator its verdict — owed again where another's record took its place —, or whoever it
+        left the delivery undecided to (`held_above`), who is asked no more once any verdict lies on it."""
+        if self.refusal_on_his_record(task_id, who) is not None:
+            return False
+        t, issuer, checker = self._graph.get_task(task_id), self._graph.issuer_of(task_id), self.checker(task_id)
+        refused = self.refusal_for(task_id, Signal.PASS, AgentId(str(who))) is not None
+        if (checker in ("self", "independent") or checker == str(issuer)) and signs_as(issuer, who):
+            return refused or not any(signs_as(who, r.get("validator")) and _record_stands(self._graph, self._audit, t, r)
+                                      for r in observations(self._storage, task_id))
+        return refused and self.validation_spent(task_id) and (
+            self.held_above(task_id) or not self.undecided_with_its_issuer(task_id))
 
     def reopen_refusal(self, task_id: TaskId) -> Optional[str]:
         """Why R′'s edge is shut on this settled node, or None (§12.14): the issuing condition below a root, then the
@@ -5205,12 +5265,11 @@ class Engine:
         """The moves `undecided_moves` offers, in its order — its first, the one lift a reader is named (`Move`)."""
         n, t = str(task_id), self._graph.get_task(task_id)
         here = t is not None and t.state == State.VALIDATING
-        # …his own record only where its door takes it from him: not on a seam he also executes (`reviewer_refused`), nor on the
-        # goal left to him, where the PASS he would sign on it is refused: no appointed observer decided it
-        signs = here and not self.left_to_him(n) and self.reviewer_refused(t, persons_over(self._graph.issuer_of(t.id))) is None
+        his, issuer = self.left_to_him(n), persons_over(self._graph.issuer_of(TaskId(n)))
+        # …his own record only where the gate would then take his PASS (`refusal_on_his_record`)
+        signs = self.refusal_on_his_record(TaskId(n), issuer) is None
         moves = [
-            *([Move("record_verdict", n, f"record the verdict yourself with what you observed "
-                                         f"(`record_verdict(task_id={n}, verdict=<verdict>, observed=<what you observed>)`), then sign it")] if signs else []),
+            *([self._own_record(n, issuer)] if signs else []),
             *([] if self.input_spent(task_id) else
               [Move("revise", n, f"re-present it under its contract unchanged (`revise(task_id={n}, deadline=<deadline>)`): what was read "
                                  f"decided nothing yet, and a re-presentation buys a fresh run of the validator")]),
@@ -5222,24 +5281,35 @@ class Engine:
               if self.checker_choosable(TaskId(n)) else []),
             Move("signal", n, f"or close it (`signal(task_id={n}, signal=CANCEL)`, which cascades the live subtree)",
                  Signal.CANCEL.name)]
-        if not self.left_to_him(n):
+        if not his:
             return moves
         # …left to the person, first what ends it: his criterion, or the run again where none was named or its check could not run
         left = self.what_left_it(n)
         first = "revise" if left in ("", PLACE) and any(m.verb == "revise" for m in moves) else "edit_criteria"
-        return [self._his_words_for(m, left) for m in sorted(moves, key=lambda m: m.verb != first)]
+        return [self._his_words_for(m, left, signs) for m in sorted(moves, key=lambda m: m.verb != first)]
 
-    def _his_words_for(self, m: Move, left: str) -> Move:
+    def _own_record(self, node, party) -> Move:
+        """The record of his own that `party`'s PASS then stands on, as it is offered him."""
+        name, other = ((", under the person's name,", "; a record under any other name does not accept it")
+                       if str(party) in PERSONS_NAMES else ("", ""))
+        return Move("record_verdict", str(node), f"record the verdict yourself{name} with what you observed (`record_verdict("
+                    f"task_id={node}, verdict=<verdict>, observed=<what you observed>)`{other}), then sign it")
+
+    def _his_words_for(self, m: Move, left: str, signs: bool) -> Move:
         """A move as it is offered to the person an undecided goal was left to, by what left it so (`what_left_it`); a check
-        that ran out of its time beside that cause is given more by the same move."""
+        that ran out of its time beside that cause is given more by the same move. `signs`: is his own record offered too?
+        That is how he accepts the delivery as it stands, and rewording is where it is not."""
         n, edit = m.node, f"(`edit_criteria(task_id={m.node}, criteria=<criteria>)`)"
         said = {("revise", PLACE): f"have it run again once what stopped the check is repaired (`revise(task_id={n}, deadline=<deadline>)`, its contract unchanged)",
                 ("edit_criteria", PLACE): f"put another check in place of the one that could not run, its words kept {edit}",
                 ("edit_criteria", REPORT): f"say the criterion again in other words, or pin its check anew {edit}: a changed contract "
                                            f"is read afresh, the same one is not",
-                ("edit_criteria", WORDS): f"say what the criterion means {edit}. That is also how you accept the delivery as it "
-                                          f"stands: reword it to say what does not matter — it is delivered again and validated "
-                                          f"by your words"}.get((m.verb, left))
+                ("edit_criteria", WORDS): f"say what the criterion means {edit}" + (
+                    ": it is delivered again and validated by your words" if signs else
+                    ". That is also how you accept the delivery as it stands: reword it to say what does not matter — it is "
+                    "delivered again and validated by your words")}.get((m.verb, left))
+        if m.verb == "record_verdict":
+            said = f"{m.say}: that is how you accept the delivery as it stands"
         late = [str(e.get("criterion")) for e in (self.refused_report_for_this_delivery(TaskId(n)) or {}).get("per_criterion") or ()
                 if e.get(PAST_BOUND) and e.get(PAST_WHOLE)] if said and m.verb == "edit_criteria" else []
         more = f". The check of {', '.join(late)} ran out of its time: by the same call state the bound it needs (`bound_s`)" if late else ""

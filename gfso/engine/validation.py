@@ -814,7 +814,21 @@ class StaleRun(ValueError):
     """A validator run of an earlier round landing at a seam the person issues (`Engine.record_exec_verdict`)."""
 
 
-def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool = False) -> Optional[dict]:
+def his_to_check(graph: Graph, task) -> bool:
+    """Is `task` a goal the system accepts for the person (`is_auto_root`) and a machine executes — where his own check is
+    one his signature may read (§10.2: the check is whoever performs it; §10.3: he is not its executor)? Not where a party
+    was named to check it (`named_checker`): his PASS reads that party's record."""
+    return is_auto_root(graph, task) and _a_machines(graph, task.assignee) and named_checker(graph, task) is None
+
+
+def his_own_check(graph: Graph, task, rec: dict, signer=None) -> bool:
+    """Is `rec`, a hand PASS, the person's own check of such a goal (`his_to_check`)? It opens his signature alone: for any
+    other `signer` it is no check. None asks for whoever may sign."""
+    return (his_to_check(graph, task) and str(rec.get("validator")) in PERSONS_NAMES
+            and (signer is None or str(signer) in PERSONS_NAMES))
+
+
+def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool = False, signer=None) -> Optional[dict]:
     """The check that decides `tree` on `task`, or None where none stands — the one owner every node's DELIVER gate
     (`refailed_tree`), and at a seam the person issues his (`unchecked_at_his_seam`), his PASS gate
     (`observation_standing`, `observation_blocker`) and the frontier read.
@@ -825,7 +839,7 @@ def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool
     its FAIL signals dated by the last of them): what decides its criteria on a tree is then another procedure, as under
     a revision. Else the last PASS by ledger position — never `log_at`, which two checks with no signal between share —
     of a validator run of the current generation over a footing that still stands (`record_stands`): a hand PASS of his
-    is no check.
+    is no check, save for his own signature on a goal the system accepts for him (`his_own_check`, `signer`).
     A record names the tree its run's claim named when it began (`ValidationClaim.tree`). With no tree (a delivery that
     recorded none) only records of the current generation naming none are read: nothing else is about that delivery.
     `decided`: only a FAIL that decided a criterion on the tree — not one its copy or build made (`unjudged`), nor
@@ -857,7 +871,8 @@ def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool
     if fails:
         return {**fails[-1], "failed_criteria": list(dict.fromkeys(
             str(c) for r in fails for c in (r.get("failed_criteria") or ["its verdict"])))}
-    return next((r for r in reversed(mine) if str(r.get("verdict")) == Verdict.PASS and not r.get("by_hand")
+    return next((r for r in reversed(mine) if str(r.get("verdict")) == Verdict.PASS
+                 and (not r.get("by_hand") or his_own_check(graph, task, r, signer))
                  and record_stands(graph, audit, task, r)), None)
 
 
@@ -1116,7 +1131,7 @@ def delivered_repository(audit, task) -> Optional[str]:
     return (last := last_delivery(audit, task)) and last.repository
 
 
-def observation_standing(graph: Graph, task, audit, tree: Optional[str] = None) -> dict:
+def observation_standing(graph: Graph, task, audit, tree: Optional[str] = None, signer=None) -> dict:
     """What the APPOINTED observers recorded on the node's CURRENT delivery: {pass, fails}.
 
     Every record that stands is read (`record_stands`), not the latest (a later record by anyone does not
@@ -1124,7 +1139,8 @@ def observation_standing(graph: Graph, task, audit, tree: Optional[str] = None) 
     the ledger existed. Appointed = the instrument, or the node's issuer where he is not its executor
     (`recorded_by_an_appointed_observer`). At a seam the person issues (`persons_seam`) it is the check standing for
     the delivered tree (`standing_check`) — `tree`, else the one the last DELIVER recorded — and nothing else: his hand
-    adds a FAIL and never stands for the validator's PASS. Where its issuer named a party to check it (`named_checker`)
+    adds a FAIL and never stands for the validator's PASS, but for his own signature (`signer`) where `his_own_check`
+    takes it. Where its issuer named a party to check it (`named_checker`)
     it is that party's records alone: anyone else's stand beside them. Wherever a checker is appointed, only its records
     (`by_the_appointee`): the records the verdict of record is taken from, so the gate and the verdict read one answer."""
     if named_checker(graph, task) is not None:
@@ -1134,7 +1150,7 @@ def observation_standing(graph: Graph, task, audit, tree: Optional[str] = None) 
                         for c in (r.get("failed_criteria") or ())})
         return {"pass": not fails and any(str(r.get("verdict")) == Verdict.PASS for r in recs), "fails": fails}
     if persons_seam(graph, task):
-        rec = standing_check(graph, audit, task, tree or delivered_tree(audit, task))
+        rec = standing_check(graph, audit, task, tree or delivered_tree(audit, task), signer=signer)
         failed = rec is not None and str(rec.get("verdict")) == Verdict.FAIL
         return {"pass": rec is not None and not failed, "fails": sorted(rec["failed_criteria"]) if failed else []}
     issuer = graph.issuer_of(task.id)
@@ -1158,8 +1174,9 @@ def observation_refusal(task_id, ob: dict) -> str:
     return f"cannot PASS {task_id}: {ob['why']}. {ob['opens_with'][:1].upper()}{ob['opens_with'][1:]}."
 
 
-def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
-    """Why no PASS may be signed on this delivery, for or against an appointed observation — or None.
+def observation_blocker(graph: Graph, task, audit, signer=None) -> Optional[dict]:
+    """Why no PASS may be signed on this delivery, for or against an appointed observation — or None. `signer`: whose PASS,
+    None whoever's (`his_own_check`).
 
     Two grounds, one owner (the record door, the PASS gate, `pass_blocked_by` and so every surface read
     it): an appointed observer recorded a divergence on it (Inv-2: that is the criterion's value, fail);
@@ -1192,7 +1209,7 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                     "opens_with": (f"{who} records its verdict, by its own credential — `record_verdict(task_id={task.id}, "
                                    f"verdict=PASS or FAIL, observed=<what it observed>)` —; or its issuer appoints another (`set_checker`)")}
         return None
-    st, his = observation_standing(graph, task, audit), persons_seam(graph, task)
+    st, his = observation_standing(graph, task, audit, signer=signer), persons_seam(graph, task)
     if st["fails"] and his:
         return {"kind": "observed_fail", "fails": st["fails"],
                 "why": (f"the project's validator recorded this delivery FAIL on {', '.join(st['fails'])}, and {task.id} "
@@ -1235,7 +1252,9 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                                f"it; where none came, `validate_result(task_id={task.id})` asks it" if validator_chosen(graph, task) else
                                f"where the project has a validator it observes this delivery by itself — wait for "
                                f"its verdict (`gfso wait`), no call starts it; with none, `validate_result(task_id={task.id})` "
-                               f"observes it now" + (f", and {STAFF_HIS_SEAMS}" if his else ""))}
+                               f"observes it now" + (f", and {STAFF_HIS_SEAMS}" if his else ""))
+                              + (f"; or the person checks it: `record_verdict(task_id={task.id}, verdict=PASS, observed=<what they "
+                                 f"observed>)` under their name, then their PASS" if his_to_check(graph, task) else "")}
     return None
 
 
@@ -1559,7 +1578,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # observer's divergence stands (Inv-2), and at a seam — under a mode, at every node — a PASS stands
         # on an appointed observer's record, never on the executor's self-check or a passer-by's hand.
         _rec = graph.exec_verdict_record(signal_data.task_id) if task is not None else None
-        if task is not None and (_ob := observation_blocker(graph, task, audit)):
+        if task is not None and (_ob := observation_blocker(graph, task, audit, signal_data.source)):
             raise ValidationError(observation_refusal(signal_data.task_id, _ob))
         if (task is not None and signal_data.source
                 and not graph.is_public(task)

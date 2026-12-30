@@ -47,7 +47,7 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, PERSONS_MOVES, READS, REASSIGN
                                register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
-                                    mode_scopes, party_kind as _party_kind)
+                                    his_to_check, mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, closures, how_closed, verdict_provenance
 import functools
 import inspect
@@ -348,11 +348,14 @@ def _my_record(engine: Engine, t, who: str) -> dict:
     (`Engine.checker` — "self" and "independent" are its issuer's, a self-check or his own record; else the validator or
     the named party), his record the verdict exactly where that is he (`signs_as`), and whether he checks it himself
     (`validation.checks_it_himself`), the PASS gate's exemption. A «self» there is not his where he is not the issuer:
-    an internal node is its holder's to self-verify."""
+    an internal node is its holder's to self-verify. At a goal the system accepts for the person his record is the verdict
+    too, and the PASS waits on it once the validation is spent. Whether his record is the verdict is the gate's to answer
+    (`Engine.refusal_on_his_record`), and so is `asks_him`: the check of this delivery waits on him (`check_waits_on`)."""
     checker, issuer = engine.checker(t.id), str(engine.graph.issuer_of(t.id) or "")
     by = issuer if checker in ("self", "independent") else checker
-    return {"is_the_verdict": by == issuer and signs_as(issuer, who),
-            "checks_it_himself": _checks_it_himself(engine.graph, t, who), "decided_by": by}
+    return {"is_the_verdict": engine.refusal_on_his_record(t.id, who) is None, "asks_him": engine.check_waits_on(t.id, who),
+            "checks_it_himself": _checks_it_himself(engine.graph, t, who),
+            "decided_by": PERSON if his_to_check(engine.graph, t) and engine.validation_spent(t.id) else by}
 
 
 @one_read
@@ -3687,7 +3690,7 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     # rule; the claim it needs already exists, and this asks it without taking it. Only where the instrument IS the check:
     # where a party or the issuer is appointed, the instrument's record lands beside the verdict and races nothing, and a
     # wait here let anyone re-running the instrument hold the appointed check off (`instrument_checks`).
-    if _t is not None and engine.claims.validation_in_flight(TaskId(task_id)) and engine.instrument_checks(TaskId(task_id)):
+    if _t is not None and engine.record_waits(TaskId(task_id)):
         return {"recorded": False,
                 "error": f"an instrument is validating {task_id} right now — recording a verdict here "
                          f"would race it, and the loser of that race is whichever arrives second: "

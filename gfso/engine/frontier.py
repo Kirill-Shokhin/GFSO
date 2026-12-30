@@ -394,8 +394,10 @@ class NodeSteps:
                     + ("the executor's own self-check for THIS delivery is on the record "
                        "(§10.3 lets an internal node self-verify)"
                        if is_its_executor(t, _rec.get("validator"))
+                       else "the person's own verdict on THIS delivery stands on the record"
+                       if str(_rec.get("validator")) in PERSONS_NAMES
                        else "an independent verdict for THIS delivery is already on the record")
-                    + (f" by {_rec['validator']}" if _rec.get("validator") else "")
+                    + (f" by {_rec['validator']}" if _rec.get("validator") and str(_rec["validator"]) not in PERSONS_NAMES else "")
                     + (f", made by {hands}'s unattended session" if (hands := _rec.get("performed_by")) else "")
                     + " — " + (f"{Verdict.FAIL} on {', '.join(map(str, _f))}" if _f
                                 else f"{Verdict.FAIL}, naming no criterion" if _failed else str(Verdict.PASS))
