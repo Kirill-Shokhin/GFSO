@@ -22,6 +22,7 @@ from tests.test_a_check_holding_on_the_base_is_shown_it_can_fail import _over, n
 from tests.test_a_plan_s_answer_holds_its_text import home  # noqa: F401 — the fixture
 from tests.test_a_plan_the_go_refuses_says_so import _by_build
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import no_model  # noqa: F401 — the fixture
+from tests.test_his_demand_is_not_cut_from_a_part import NOT, Model
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan, go  # noqa: F401 — `go` is a fixture
 from tests.engines import _engine
 from gfso.roster import publish_the_workforce
@@ -280,9 +281,11 @@ def _noted(answer: str, spec=None) -> str:
     return A.render(GOAL, spec or _plan(), {"by": "m", "gate_passed": True}, notes=[{"note": "n", "answer": answer}])
 
 
-def test_a_second_round_over_an_answered_note_is_refused_unless_the_go_refuses_the_file(home):
+def test_a_second_round_over_an_answered_note_is_refused_unless_the_go_refuses_the_file(home, monkeypatch):
     """Three rounds of notes on a plan with nothing undecided: 8:28 of a 17-minute run, and worse (2026-11-09).
     CONTROL: return None first in `_answered` and the first assertion is red."""
+    reader = Model({p["description"]: NOT for p in _by_build()["subtasks"]})     # …the refused split's parts leave: what they said is read
+    monkeypatch.setattr(planning._decompose, "default_llm", lambda *a, **k: reader)
     e = make_engine()
     no = TL.TOOLS["refine_plan"](e, _noted("what changed"), "another point")
     assert no.get("refused") and "answered note" in no["error"] and "plan(request=" in no["error"], no
