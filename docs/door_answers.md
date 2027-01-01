@@ -381,6 +381,9 @@ the lines for the person first, then `refused by the go:`, a `cut from the goal:
 removed, reworded or loosened (its text before and after), and `beyond:` (criteria the person never asked for), the
 text whole last; a plan past what one answer holds is read at its path. An `auto_decompose` that built nothing, for the
 goal keeps a criterion the admission refuses, answers in this form too: the plan it wrote, for a note to mend.
+The page reads the same file (`GET /api/plan`), what its review left in sentences for the person: `undecided_told`, and
+`unread_told` — where the go is held because a reading of the review gave no answer, what was not read and that a note on
+the plan has it read again; empty wherever the go is not held on that.
 While a plan is written, its answer is its handle, and the frontier of its project names it under `plans` (the run's own
 home is written `<data>`, a handle `<handle>`):
 

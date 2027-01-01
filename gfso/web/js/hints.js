@@ -175,6 +175,7 @@ export const PLAN = {
     host: "Its parts will run outside Docker, on the computer gfso serves from",
     answer: 'Its answer:',
     refused: 'The go refuses it as it stands',
+    unread: 'A reading of it gave no answer: a go on it will be held',
     notes: 'Notes and their answers',
     undecided: 'What the goal asks that its review left undecided',
     started: 'The command read as the start of the result',
@@ -182,7 +183,7 @@ export const PLAN = {
     beyond: 'Criteria the request does not ask for',
     notRun: 'Its checks were not run before the go',
     atContact: 'Yours to judge on the result',
-    go: refused => `${refused ? 'The go is refused as it stands; a note is' : 'A note or the go is'} given in the client the plan was asked in`,
+    go: (refused, unread) => `${refused ? 'The go is refused as it stands; a note is' : unread ? 'A go on it will be held on that; a note on the plan, which has it read again, is' : 'A note or the go is'} given in the client the plan was asked in`,
     rest: n => `${n} more`,
 };
 

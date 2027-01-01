@@ -91,6 +91,19 @@ def test_a_refused_plan_is_never_said_to_be_open_to_the_go(tmp_path):
     assert "the header alone is written" in got[head] and "A note or the go" in outside, (got, outside)
 
 
+def test_a_plan_not_read_whole_is_said_to_be_held_from_the_go(tmp_path):
+    """A go on it will be held, and the page offered it in its last line and over the open criteria."""
+    gap, told, head = "[insufficient] roundtrip — the header alone is written", "In its review, a reading of the plan gave no answer that could be read; a note on the plan has it read again.", "a go on it will be held"
+    got, outside = sections(tmp_path, refused_by_the_go=[], open=[gap], unread_told=told)
+    page = " ".join([*got, *got.values(), outside])
+    assert told in next(got[h] for h in got if head in h) and told not in outside, got
+    assert "may still be given" not in page and "A note or the go" not in page, page
+    assert "A go on it will be held on that; a note on the plan, which has it read again, is given in the client" in outside, outside
+    got, outside = sections(tmp_path, refused_by_the_go=["why"], unread_told=told)
+    assert "why" in list(got.values())[0] and told in list(got.values())[1] and "The go is refused as it stands; a note is" in outside, (got, outside)
+    assert not any(head in h for h in sections(tmp_path, unread_told="")[0])
+
+
 def test_a_check_bash_refuses_is_named_with_its_text_and_bashs_words_one_click_away(tmp_path):
     row = PinsOnTheBase._refused("root", SimpleNamespace(name="counts"), SimpleNamespace(command="python -c '"), "unexpected EOF")
     got = sections(tmp_path, cannot_run=["bash refuses the text of 1 pinned check(s)", row])[0]["Checks whose text bash refuses"]

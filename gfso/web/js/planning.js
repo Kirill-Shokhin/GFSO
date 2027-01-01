@@ -59,12 +59,13 @@ export function written(p, go) {
         // …where the parts will run, said before the go is given: that is where the person decides it (row 5)
         + (heard().runs_on_host ? `<div class="cp-row cp-warn"><span>${esc(PLAN.host)}</span></div>` : '')
         + sec(PLAN.refused, few('refused', said(p.refused_by_the_go)), ' cp-red')
+        + sec(PLAN.unread, p.unread_told ? [line(p.unread_told)] : [], ' cp-warn')
         + sec(PLAN.cannotRun, few('bash', (p.cannot_run || []).map(unread)), ' cp-warn')
         + sec(PLAN.takenBack, few('taken', said(p.taken_back)), ' cp-warn')
         // …what the goal lost to a repair: the text before and after, and what decided each line, one click away
         + sec(PLAN.goalCuts, few('cut', (p.goal_cuts || []).map((x, i) => more(`cut|${i}`, `<span>${esc(PLAN.cut(x))}</span>`, PLAN.cutText(x)))), ' cp-warn')
         // …an open criterion by its name, the review's reason under it (the server cuts it at 300 characters)
-        + sec(PLAN.open(refused), few('open', (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
+        + sec(PLAN.open(refused || p.unread_told), few('open', (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
             return why.length ? more(`open|${i}`, `<span>${esc(what)}</span>`, why.join(' — ')) : line(x); })), ' cp-warn')
         // …the door's own sentence, sent for none too; each saying under its own heading: a bare row reads as the list's above it (critic)
         + sec(PLAN.undecided, p.undecided ? [line(p.undecided_told), ...few('undecided', findings('undecided', p.undecided_named))] : [], ' cp-warn')
@@ -92,7 +93,7 @@ export function written(p, go) {
         + sec(PLAN.notes, notes.map((n, i) => more(`note|${i}`,
             `<span>${esc(first(n.note))}</span>${unmet(n.answer) ? `<em class="cp-bad">${esc(unmet(n.answer).toLowerCase())}</em>` : ''}`,
             `${n.note}\n\n${PLAN.answer}\n${n.answer || '—'}`)))
-        + (go ? '' : `<footer class="cp-foot">${esc(PLAN.go(refused))}</footer>`);
+        + (go ? '' : `<footer class="cp-foot">${esc(PLAN.go(refused, p.unread_told))}</footer>`);
 }
 
 // what runs now over the plan: an authoring, a note's round, or the go being built

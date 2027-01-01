@@ -1942,6 +1942,18 @@ def _of_the_goal(p: dict) -> dict:
     return {GOAL_CUTS: cuts.entries(p["spec"]), GOAL_KEPT: cuts.kept_lines(p["spec"])}
 
 
+def _unread_told(plan: str, graph=None) -> str:
+    """What of the plan file's review was not read, where its go is held on that (`holds_the_go`), and the person's move that
+    has it read again, in one sentence of theirs; "" elsewhere. The go reads none of it anew (`_the_files_review`): a
+    note's round does. Of a plan the admission refuses (`NOT_READ`) no reading was asked for, and the go's refusal says so."""
+    review = _artifact.parse(_planning.text_of(plan))["review"]
+    if NO_VERDICT not in holds_the_go(plan, graph) or NOT_READ in review:
+        return ""
+    unread = review.get("unread")
+    what = f"In its review, {_critic_runner.unread_said(unread)}" if unread else "Its review could not be had"
+    return f"{what}; a note on the plan has it read again."
+
+
 def _text_refused(n: int) -> str:
     """What is known of `n` flagged checks before the go."""
     return f"bash refuses the text of {n} pinned check(s)"
@@ -2017,7 +2029,7 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [], **_of_the_goal(p),
             "refused_by_the_go": _decompose.go_refusals(spec, p["goal"], review=r), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
             "undecided": len(r.get("undecided_obligations") or ()), "undecided_told": undecided_count(r),
-            "undecided_named": undecided_named(r),
+            "undecided_named": undecided_named(r), "unread_told": _unread_told(text, engine and engine.graph),
             "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(p),
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
