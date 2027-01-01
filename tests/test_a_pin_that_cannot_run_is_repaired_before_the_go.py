@@ -455,7 +455,8 @@ def test_a_pin_the_time_left_unrun_is_said_with_why(monkeypatch):
     assert "y.(none)" in line and "time for the plan's pins ran out" in line
 
 
-_Review = dataclasses.make_dataclass("_Review", [(k, object, None) for k in planning._REVIEW_KEYS])
+# …what a review carries beside the keys a file always holds: `unread`, which the planning reads of every review
+_Review = dataclasses.make_dataclass("_Review", [(k, object, None) for k in (*planning._REVIEW_KEYS, "unread")])
 
 
 @pytest.fixture
