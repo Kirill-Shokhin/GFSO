@@ -6,6 +6,7 @@ second concern in the class that applies the signals (sync audit 2026-10-04, D-F
 from __future__ import annotations
 
 import weakref
+from datetime import datetime
 from typing import NamedTuple, Optional
 
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
@@ -13,7 +14,7 @@ from gfso.config import ONE_CALL, PERSONS_NAMES, VERDICT_FIELD_CHARS, how_it_is_
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import asked_again, at_contact, is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
-from gfso.core.types import (Action, DoneReason, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
+from gfso.core.types import (EXECUTOR_STATES, Action, DoneReason, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
 from .audit import standing_block
 from .moves import PERSONS_MOVES, REASSIGN, Move, door_holder, door_role
@@ -496,9 +497,7 @@ class NodeSteps:
             # otherwise showed "NOT YOURS … in hand, not stuck" and a waiting issuer never returned.
             moves = (Move("revise", str(t.id), f"`revise(task_id={t.id}, spec=<the corrected contract>)` (a new packet version starts a fresh run "
                                                f"over what is already there — narrow or split the contract if one "
-                                               f"run cannot carry it)"),
-                     Move("reassign", str(t.id), f"`reassign(task_id={t.id}, assignee=<assignee>)`"),
-                     Move("signal", str(t.id), f"`signal(task_id={t.id}, signal=CANCEL)`", Signal.CANCEL.name))
+                                               f"run cannot carry it)"), *_handed_on(t))
             return (2, t, Action.REVISE,
                     f"ITS EXECUTOR STOPPED WITHOUT A SIGNAL on '{t.id}' ({nm})"
                     + (f": {note}. " if (note := self.engine.parking.execution_park_note(t)) else
@@ -962,7 +961,32 @@ class NodeSteps:
                 # ALL of them: V is the conjunction over the whole contract (§2.3), and `record_verdict`
                 # enforces that — so a step that lists fewer is a step whose instruction cannot be followed.
                 "criteria": [c.name for c in t.spec.criteria], "directive": directive, "call": self._whose(t, role, move),
-                **({"written_over": w[0]} if w is not None else {})}
+                **({"written_over": w[0]} if w is not None else {}),
+                **({"waits_for_retry": why} if (why := retry_said(self.engine, t)) else {})}
+
+
+def _handed_on(t, own: str = "") -> tuple:
+    """Its issuer's moves on a node whose session does not come: another consent, or its end. `own`: what the first says
+    besides."""
+    return (Move("reassign", str(t.id), f"`reassign(task_id={t.id}, assignee=<assignee>)`{own}"),
+            Move("signal", str(t.id), f"`signal(task_id={t.id}, signal=CANCEL)`", Signal.CANCEL.name))
+
+
+def retry_said(engine, t: Task) -> Optional[str]:
+    """Why the node waits for its round's next try, since when, when that is, and its issuer's moves meanwhile — for its
+    read and its step; None where it waits for none (`Parking.retry_of`)."""
+    if (w := engine.parking.retry_of(t)) is None:
+        return None
+    since, at = (f"{datetime.fromtimestamp(w[k]):%Y-%m-%d %H:%M}" for k in ("since", "at"))
+    when = (f"the project is stopped, and its wait goes on once that is started (`start_project`), its next try not before {at}"
+            if engine.stops.paused() else f"the system tries it again by itself at {at}")
+    # …on a delivery not his PASS, which its validator's record may be owed (`validation.observation_blocker`)
+    fail = () if t.state.name in EXECUTOR_STATES else (Move(
+        "signal", str(t.id), f"`signal(task_id={t.id}, signal=FAIL, failed_criteria=<criteria>)`", Signal.FAIL.name),)
+    return (f"{w['why']}. It waits since {since}; {when}, nothing of it spent, its deadline running. "
+            + engine.offer(*fail, *_handed_on(t, " (to its own executor: the packet and the work are kept, and his next ACCEPT "
+                                                 "may take it into his own chat, `perform=\"chat\"`)"),
+                           lead="Its issuer need not wait: ") + ".")
 
 
 def _not_complete_while_joining(engine, root) -> dict:

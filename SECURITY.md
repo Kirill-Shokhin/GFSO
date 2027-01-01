@@ -158,7 +158,8 @@ a page (above) — one HTTP request with a page's headers, or under `--protected
 prints — and so is one that rewrites the file. A proof of your presence no process of yours can replay
 is not built yet. Without that word, the first such round stops its project with
 the cause named, nothing of the node having run or been consented to, and the project stays
-stopped until the word is given or an execution is declared; a mode that would dispatch such work
+stopped until the word is given or an execution is declared (where people hold and issue every live node, that
+node alone waits for it); a mode that would dispatch such work
 is not set as ready. Work your own agent does in its chat, the validator that
 checks it, and, for a project with no container, the system's answer to a dispute that work raises (a contact run with a shell,
 as the validator's) and the reader of a plan's documents a goal you hand
@@ -274,7 +275,7 @@ network is a record of its own, the same under every switch (`gfso network <proj
 installation has work, a listener of the system's own for each process that starts its containers, on Docker's host network, holding only the right to read packets and
 sharing nothing with a session, writes for each container the destination of each new connection leaving it, whatever the protocol, and
 the first name of each plain DNS query over UDP (over TCP, or encrypted, only the address). It changes no traffic, and a container's code starts only
-once the listener stands, knows its address and has said its link is open, so a first packet is on it; where it cannot stand at a start the project stops with the cause,
+once the listener stands, knows its address and has said its link is open, so a first packet is on it; where it cannot stand at a start the project stops with the cause (where people hold and issue every live node, that node alone waits),
 unless the installation said `GFSO_NETWORK_RECORD=off`. One that dies later has the gap said on the record at once and is raised again; sessions already running go on meanwhile; a server that dies with its work standing takes its listener along, and the next server's start ends that work and says the gap on both records; `gfso mcp` killed with no server after it says none, its work standing until one starts. It holds addresses, ports and names, not what passed; nothing the kernel refused
 before it left a container. Each container lists 2,000
 destinations, and past that says so, and 64 ports of one host, and past that says so; a project's record turns over at 16 MiB, keeping its last turn and saying so, and goes with the project.
@@ -301,7 +302,9 @@ container there, and writes those of this installation alone. A container is kno
   issuer it hands the node to is told the move was not read clean. A session whose end the server did
   not live to read is held the same way after a restart; one the system's own fault left unread holds its node alone,
   not the project, and the same again after the system's own re-ASSIGN of it stops the project. So does a second failure of the system's in a
-  node's round that moved nothing, unless a person issued the node again or its contract changed in between. The session of a single node's executor makes its move over its own input and output,
+  node's round that moved nothing, unless a person issued the node again or its contract changed in between. Where no role of
+  the system's holds or issues a live node, only a stream found forged stops the project: one not read at its end, and a
+  failure that repeats, hold or park their node alone. The session of a single node's executor makes its move over its own input and output,
   with no key and no way to the server: the system fixes its name, node and place, takes only its result, self-check,
   reason, blockers and build command, and answers only about its own node; a fault of the system's is told to it in one
   fixed sentence, its detail on the system's record. A consent session makes its ACCEPT or CHALLENGE the same way, with read-only

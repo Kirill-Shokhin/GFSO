@@ -15,7 +15,7 @@ from gfso import past, store
 from gfso.adapters import worktrees as W
 from gfso.core.protocol.invariants import verdict_word
 from gfso.core.graph.model import generation_of_task
-from gfso.core.types import State, TaskId, Signal, Verdict
+from gfso.core.types import PLACE_DOWN, State, TaskId, Signal, Verdict
 from gfso.issuer import signal_ok as _signal
 from gfso.packets import TECH_REPORT
 from gfso.engine import unread
@@ -284,6 +284,7 @@ class SessionCalls:
         self._closed = False                  # the round is over: nothing it asks is served any more
         self.unheard = False                  # the engine stopped on a move it took: what became of it is not known
         self.refused: str | None = None       # why the last call moved nothing
+        self.place_down: list | None = None   # …[its place, why], where that was down under it
         self.held_back: dict = {}             # {node: why its last DELIVER was not taken}
         self.failed: str | None = None        # the system's own fault answering a call, for the round's outer door
         self.distrust: str | None = None      # why the session's stream is not its own word (`headless._refusal`)
@@ -305,6 +306,8 @@ class SessionCalls:
                 out = {"error": f"{type(e).__name__}: {e}", "unexpected": True}
             if out.get("unexpected"):
                 self.failed = "; ".join(filter(None, (self.failed, str(out["error"]))))   # …every fault, in order
+            if verb == "signal":
+                self.place_down = out.get(PLACE_DOWN)
             # …what no rule of the system's said is a fault's own text: it names the host's files, and is the record's alone
             if not {"accepted", "filed", "refused"} & out.keys():
                 out = {"accepted": False, "error": FAULT}
@@ -339,7 +342,7 @@ class SessionCalls:
             self.held_back.pop(tid, None)
             if out.get("error"):
                 self.held_back[tid] = str(out["error"])
-        return {k: out[k] for k in (*ANSWER, "refused", "unexpected") if k in out}
+        return {k: out[k] for k in (*ANSWER, "refused", "unexpected", PLACE_DOWN) if k in out}
 
     def _sent(self, tid: str, sig: str, args: dict, running: tuple) -> dict:
         """The verb's own answer to the move, made in its node's place."""
@@ -394,13 +397,15 @@ class SessionCalls:
     @contextlib.contextmanager
     def round(self, _cb):
         """The round it serves: a fault of the system's raised in it leaves its move, where one stands, held on its node;
-        one met again on a version the system re-issued after such a move stops the project: each Start buys one round."""
+        one met again on a version the system re-issued after such a move stops a project a machine holds: each Start buys
+        one round."""
         try:
             yield
         except Exception as e:
             self.over()
             why = f"the system failed ({type(e).__name__}) before that session's stream was read to its end"
-            if self.held(why, stop=any(stands_re_issued(self.engine.audit_log(TaskId(t))) for t in self.places)):
+            if self.held(why, stop=self.engine.a_machine_holds() and any(
+                    stands_re_issued(self.engine.audit_log(TaskId(t))) for t in self.places)):
                 _cb(f"{', '.join(self.places)}: what it moved stands on the record and nothing is settled on it: {why}")
             raise
         finally:

@@ -41,7 +41,7 @@ from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
 from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT, asked_again
 from gfso.engine.frontier import (OBSERVE, VERDICT, WITHHOLDS, beneath, listing, persons, recovery_said, refuted_reading,
-                                  said, step_role)
+                                  retry_said, said, step_role)
 from gfso.engine.frontier import call as move_call_of
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, PERSONS_MOVES, READS, REASSIGN, REGISTER_SAID, SIGNERS, Move, door_holder,
                                register_lift,
@@ -53,7 +53,7 @@ from gfso.engine.closures import closure_of, closures, how_closed, verdict_prove
 import functools
 import inspect
 import logging
-from gfso.core.types import AgentsRefused, PlaceUnavailable, RoleLost, TurnOver, STRUCTURAL
+from gfso.core.types import AgentsRefused, PlaceUnavailable, RoleLost, TurnOver, PLACE_DOWN, STRUCTURAL
 
 
 # The verbs that may bring a PROJECT into existence — everything else answers "no such project"
@@ -463,6 +463,8 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     rec = engine.current_exec_verdict(t.id) or {}
     if t.state not in TERMINAL_STATES and (why := engine.stops.held_until_start()):
         out["waits_for_start"] = why
+    if why := retry_said(engine, t):
+        out["waits_for_retry"] = why
     out.update(turn=whose_turn(engine, t), verdicts={str(p.get("criterion")): str(p.get("verdict"))
                                                      for p in rec.get("per_criterion") or ()},
                parts=[{"id": str(c.id), "state": c.state.name, "assignee": str(c.assignee),
@@ -1423,11 +1425,10 @@ def answering(fn):
         except AgentsRefused as ex:          # …no wait lifts it: no stop, its cause said (`STRUCTURAL`)
             return {"error": str(ex), STRUCTURAL: True}
         except PlaceUnavailable as ex:
-            # …met outside a model call — a place's file read or written through its execution: the stop a booked call
-            # makes (`Stops.stop_for_the_place`)
+            # …met outside a model call — a place's file read or written through its execution
             if (engine := sig.bind(*a, **kw).arguments.get("engine")) is not None:
-                engine.stops.stop_for_the_place(ex.place, str(ex))
-            return {"error": str(ex) + (f" — {ex.lifts}" if ex.lifts else "")}
+                engine.place_down(ex.place, str(ex))
+            return {"error": str(ex) + (f" — {ex.lifts}" if ex.lifts else ""), PLACE_DOWN: [ex.place, ex.why]}
         except Exception as ex:                                   # noqa: BLE001 — see the docstring
             log.exception(f"{getattr(fn, '__name__', 'verb')} failed")
             return {"error": f"{type(ex).__name__}: {ex}", "unexpected": True}
@@ -3582,6 +3583,9 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             _kind = engine.workforce.kind_of(a)
             s["directive"] = (said("NOT_YOURS_MACHINE", holder=a, kind=_kind) if _kind else
                               said("NOT_YOURS_HUMAN", holder=a)) + s.get("directive", "")
+    for s in out.get("steps") or ():
+        if why := s.get("waits_for_retry"):     # …past whatever the reader's side of the step was said as
+            s["directive"] = f"WAITS — {why} | " + s.get("directive", "")
     if engine.stops.held_until_start():
         _wait_for_start(engine, out)
     return out

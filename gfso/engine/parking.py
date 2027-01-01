@@ -2,10 +2,12 @@
 without a signal, one whose executor disputes its contract from a state where CHALLENGE is not admissible.
 
 The two parks are in memory on purpose — each is exactly as durable as the decision behind it, and a restart re-tries.
+So is a round's wait for its next try, where the account's limit or the place down refused it and the project goes on.
 The dispute is not a park: it is the executor's word, on the log as its refused CHALLENGE, and read from there. It was
 three fields and eight methods inside `Engine`, beside the signal machine (sync audit, D-F10)."""
 from __future__ import annotations
 
+import time
 from typing import Callable, Optional
 
 from gfso.core.graph.model import Graph, generation_of_task, is_its_executor
@@ -40,6 +42,8 @@ class Parking:
         # revision, or any transition (a BLOCK and its resolution included) ends it by itself — no exit
         # has to remember to clear it.
         self._execution_parked: dict[str, tuple] = {}
+        self._refused: dict[str, tuple] = {}      # what refused a round of the node, and until when (`refused`)
+        self._retries: dict[str, dict] = {}       # …and its wait for the next, keyed as a park is (`wait_for_retry`)
 
     def park_validation(self, task_id) -> None:
         """The dispatcher's record: automatic validation of this node gave up (two reports, no verdict)."""
@@ -48,6 +52,35 @@ class Parking:
     def unpark_validation(self, task_id) -> None:
         """A fresh validation attempt has started — the park no longer describes it."""
         self._validation_parked.discard(str(task_id))
+        self._refused.pop(str(task_id), None)
+
+    def refused(self, task_id, by: str, why: str, until: Optional[float] = None, **lifts) -> None:
+        """What refused a call of this node — the limit, the account, its place — where that is no stop of the project:
+        `Stops.pause`'s arguments, landed on the node."""
+        if task_id is not None:
+            self._refused[str(task_id)] = (why, until)
+
+    def what_refused(self, task_id) -> tuple:
+        """(why, until) its round was refused, taken by whoever gives the round back; (None, None) where nothing was."""
+        return self._refused.pop(str(task_id), (None, None))
+
+    def wait_for_retry(self, task_id, why: str, at: float) -> None:
+        """Its round is tried again at `at`, refused for `why`; `since` is the first refusal's while nothing moved and no
+        call of it answered between (`answered`)."""
+        if (t := self._graph.get_task(TaskId(str(task_id)))) is not None:
+            was, key = self._retries.get(str(task_id)) or {}, self._park_key(t)
+            self._retries[str(task_id)] = {"key": key, "why": why, "at": at,
+                                           "since": was["since"] if was.get("key") == key else time.time()}
+
+    def retry_of(self, t: Task) -> Optional[dict]:
+        """{why, since, at} while the node waits for its round's next try, else None."""
+        rec = self._retries.get(str(t.id))
+        return rec if rec and rec["at"] > time.time() and rec["key"] == self._park_key(t) else None
+
+    def answered(self, task_id) -> None:
+        """A call of the node's round answered: what is refused after it is a wait of its own."""
+        if (rec := self._retries.get(str(task_id))) and rec["at"] <= time.time():
+            self._retries.pop(str(task_id), None)
 
     def contested_reason(self, task_id: TaskId, since: int = 0) -> Optional[str]:
         """Why this node's executor disputes its contract from a state where CHALLENGE is not admissible (§12.4 admits
@@ -120,6 +153,7 @@ class Parking:
     def unpark_execution(self, task_id: TaskId) -> None:
         """A fresh executor run has started on the node — the park no longer describes it."""
         self._execution_parked.pop(str(task_id), None)
+        self._refused.pop(str(task_id), None)
 
     def _park_key(self, t: Task) -> tuple:
         return (str(t.assignee), generation_of_task(t), t.state, self._moves(t.id))

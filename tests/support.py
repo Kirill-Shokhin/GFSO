@@ -212,9 +212,10 @@ def written(verb, *a, **kw) -> dict:
 
 def carried_by_the_system(engine: Engine) -> Engine:
     """A project the system's roles carry, where a refused account, a limit or a dead place stops it (a graph people
-    hold alone is not stopped) — the premise set as the engine's own reading (`Engine.system_carries_work`), which reads
-    the kind of the parties holding live nodes, never a mode record (docs/notes/MODE_ON_THE_NODE.md step 6)."""
-    engine.system_carries_work = lambda: True
+    hold alone is not stopped) — the premise set as the engine's own readings (`Engine.a_machine_holds`, its stops' question, and
+    `Engine.system_carries_work`, its clock's), which read the kind of the parties holding live nodes, never a mode record
+    (docs/notes/MODE_ON_THE_NODE.md step 6)."""
+    engine.a_machine_holds = engine.system_carries_work = lambda: True
     return engine
 
 

@@ -245,12 +245,13 @@ class Digest:
         """A step: its move, node, name, whose where not the reader's, what its check left unmet — its directive where
         it is another's move on the reader's work (`said`), the reader's own moves being the canon's."""
         directive = said_counted(s.get("directive") or "") if said else ""
-        self.quoted += len(directive) + len(value(s.get("serves")))
+        self.quoted += len(directive or value(s.get("waits_for_retry"))) + len(value(s.get("serves")))
         return FIELD.join(x for x in (move_of(s), self.rel(on(s)), on(s) != s["task_id"] and f"in {self.rel(s['task_id'])}",
                                       str(s.get("name") or ""),
                                       by(s) and F.persons(by(s)) or not s.get("mine") and f"{s.get('performed_by')}'s",
                                       s.get("unmet_checks") and f"unmet {value(s['unmet_checks'])}",
-                                      s.get("serves") and f"serves {value(s['serves'])}", directive) if x)
+                                      s.get("serves") and f"serves {value(s['serves'])}",
+                                      not directive and s.get("waits_for_retry") and f"waits: {s['waits_for_retry']}", directive) if x)
 
     def section(self, name: str) -> list[str]:
         """One section of the frontier, by its name, a line an entry: `entries` counts the members it holds — steps,
@@ -1068,9 +1069,11 @@ def answer(verb: str, out, args: dict | None = None, section: str = "", me=None,
 
 
 def _waits(out: dict) -> str:
-    """What waits for Start while a server's start holds the project: a move's or a node's own field, a frontier's run."""
+    """What waits: for Start, while a server's start holds the project — a move's or a node's own field, a frontier's run —,
+    or a node for its round's next try."""
     run = out.get("run")
-    return value(out.get("waits_for_start") or isinstance(run, dict) and run.get("hold") and run.get("why") or "")
+    start = out.get("waits_for_start") or isinstance(run, dict) and run.get("hold") and run.get("why")
+    return " ".join(value(w) for w in (out.get("waits_for_retry"), start) if w)
 
 
 def _for_the_person(a: Answer, out: dict) -> Answer:

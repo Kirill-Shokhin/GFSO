@@ -298,8 +298,8 @@ IN_THE_WORKS_PATH = (f'if [ -n "${WORK_PATH}" ]; then o=$IFS IFS=: w= h=; for p 
 
 class PlaceUnavailable(OSError):
     """The execution place cannot start anything now (its container daemon does not answer): a state of the
-    environment that stops the whole project, not a call that was cut nor a report that did not parse
-    (`Stops.stop_for_the_place`). An OSError, so a door that already falls back on a place it cannot use does."""
+    environment that stops the whole project, or holds the one node that met it (`Engine.place_down`), not a call that was
+    cut nor a report that did not parse. An OSError, so a door that already falls back on a place it cannot use does."""
 
     def __init__(self, place: str, why: str, lifts: str = ""):
         super().__init__(f"the execution place {place} is unavailable: {why}")
@@ -314,6 +314,10 @@ class RecordUnread(RuntimeError):
 #: on a door's answer: it refused the act for a cause of the place no wait lifts (`AgentsRefused`, a validation's door
 #: refusals, `validate.after_no_verdict`) — no stop of the project, the cause the issuer's to read
 STRUCTURAL = "structural"
+
+
+#: …and on one refused for the execution place down, which a wait lifts: [the place, why]
+PLACE_DOWN = "place_down"
 
 
 class AgentsRefused(PlaceUnavailable):

@@ -218,7 +218,8 @@ builds the agents' image and declares it as the execution `default` (Docker is p
 into it; `execution=<name>` on `register_agent` picks another one you declared (below). The project's base
 must be a git repository with a commit. On your machine instead, they start only once you allow it on the page
 (the projects list: run agents on this machine; your agent cannot); without it or a container the first
-round stops the project with that cause, nothing of the node run. A validator
+round stops the project with that cause, nothing of the node run — or, where people hold and issue every live node,
+leaves that node waiting with it. A validator
 validating work you do in your own chat, and the system's answer to a dispute that work raises, run on your machine either
 way; so does the reader of a plan's documents for a project with no execution declared.
 
@@ -589,7 +590,8 @@ a bare model name is Claude's, through the Claude Code CLI. `gfso provider-check
 provider can hold. A provider's credentials live in one place: `gfso credential claude --kind token` (or
 `--kind api`) reads the value from stdin and never prints it; a provider holds several named ones (`--name`),
 one in use (`--use NAME`), the rest tried in order (`--order A,B`) when the one in force hits its limit — the
-project stops only when every one is spent. Every recorded model call names the credential it ran on.
+project stops only when every one is spent, and only where a role of the system's holds or issues a live node: in
+a project people's chats hold, the one node waits. Every recorded model call names the credential it ran on.
 
 ---
 

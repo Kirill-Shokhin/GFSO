@@ -463,7 +463,7 @@ door, `gfso credential <provider>` (value on stdin) or `PUT /api/credentials/{pr
 value and MCP has no such verb. A provider holds several named credentials, an active pointer and an order
 (`--name`, `--use`, `--order`); the Claude Code provider reads the one in force at each call's start and, when one's
 limit or sign-in refuses a call, marks it spent until it lifts and runs the call on the next — the refused attempt
-booked `moved`, which stops nothing; only every one spent stops the project, and each ledger row names its credential. No key is read from the environment, and no child process inherits one: the provider
+booked `moved`, which stops nothing; only every one spent stops the project (one people hold goes on, the node that met it waiting), and each ledger row names its credential. No key is read from the environment, and no child process inherits one: the provider
 gives its credential to its own client's process alone. In a container execution the Claude Code CLI holds not even
 that: its project's model door (`adapters/door.py`), a container of its own, holds the credential and the CLI only the
 door's key, so no process in a session — the client, its tools, what they run — can read it; under a closed network
@@ -476,7 +476,9 @@ loop (`adapters/llm/toolloop.py`: the six work tools the roles and prompts alrea
 commands through its execution). `gfso provider-check <spec>` measures which roles a provider can hold — a completion, a
 structured answer and their tokens for the one-shot roles, a tool round trip, a schema-valid report and a tool shell
 that holds no credential for the agent roles, the optional fields (cache split, cost, window) reported. A rate limit, out of credit, a refused key and a model
-server that does not answer stop the project as the account's limit does. An executor's session is handed over by the
+server that does not answer stop the project as the account's limit does — where a role of the system's holds or issues a
+live node (`Engine.a_machine_holds`); in a project people hold, the one node whose session met it waits for its next try
+(`Parking.wait_for_retry`), its read and its step saying why and until when. An executor's session is handed over by the
 system before its context outgrows the resource (`adapters/llm/budget.py`): at its ceiling, the model's window less a
 margin, always; at the role's budget where one is set (`register_agent(context_budget=…)`), there at a point the session
 has checked. The session writes its own note under fixed sections and a fresh one continues on the packet, the note and

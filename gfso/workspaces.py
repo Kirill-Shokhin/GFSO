@@ -71,8 +71,13 @@ def _would_not_start(engine, hands: str, task) -> str | None:
                f"`{DEFAULT_EXECUTION}`)")
     except ValueError as e:
         why = f"{executions_path()}, which declares where this project's sessions run, does not read: {e}"
-    return why and (f"perform={hands!r}: no session of {hands} would start — {why}. `perform=\"{IN_ITS_CHAT}\"` takes the "
-                    f"node now, performed in your own chat")
+    return why and no_session_would_start(hands, why)
+
+
+def no_session_would_start(hands: str, why: str) -> str:
+    """A consent to `hands`' sessions refused for `why`, with the lift its sender makes alone (§12.16 ii)."""
+    return (f"perform={hands!r}: no session of {hands} would start — {why}. `perform=\"{IN_ITS_CHAT}\"` takes the "
+            f"node now, performed in your own chat")
 
 
 def choose_hands(engine, task_id, perform: str | None, by: str = "chat") -> tuple:
@@ -592,8 +597,8 @@ def place_start(engine, agents: "AgentRegistry", task) -> dict:
 
 def consent_start(engine, agents: "AgentRegistry", task) -> dict:
     """`place_start` for an ACCEPT sent outside a session — a decomposer's consent, a holder's own: a place that cannot
-    be made now records no start — never one guessed — and refuses no consent: its first session makes it, as before. A
-    place down stops the project, as wherever it is met (`PlaceUnavailable`)."""
+    be made now records no start — never one guessed — and refuses no consent: its first session makes it, as before. An
+    execution place down refuses it (`PlaceUnavailable`)."""
     try:
         return place_start(engine, agents, task)
     except PlaceUnavailable:

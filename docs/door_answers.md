@@ -111,7 +111,8 @@ what the go refuses in it, the ids a consequence names, another party's directiv
 bounds the frame around a content, never the content. A form of type `any` is taken by an answer of any verb. Every
 answer, whatever its form and its path — a refusal, a held act, a section included —, may carry beside its form's fields the lines for the person
 (`say`, first), while a server's start holds the project what waits for its Start (`waits`: on a move that landed, a
-node and the frontier, there opened by a passed root's result its Start joins) and, to a chat client, what its run needs
+node and the frontier, there opened by a passed root's result its Start joins) — and on a node whose performing session an
+account's limit or its place refused, why, since when, its next try and its issuer's moves (`waits` too) — and, to a chat client, what its run needs
 of its customer (`news`, last: nothing wakes a chat client), each whole, their characters on top of the budget; an answer
 with nothing to say says `none`.
 
@@ -697,7 +698,8 @@ are (`user's ACCEPT_CHALLENGE 1: …`); his held acts by kind and what they awai
 rest counted. `complete` only when the root is accepted, `stuck · <the directive for the person>` only when the run is
 stuck. Ids under the read's root are written without it, the root itself `.`. One call opens each section,
 `next_steps(section=…)`, a line an entry: `steps` (each step with its name and what its check left unmet — the
-reader's own moves are the canon's, no directive restates them), `person` and `challenge` (another party's move on
+reader's own moves are the canon's, no directive restates them —, and `waits:` where its performing session waits for
+its next try), `person` and `challenge` (another party's move on
 the reader's work, its directive whole), `held`, `taken`, `offered`, `waiting` (a rule said once over the waits it
 holds), `refuted`, `flags`, `others`:
 

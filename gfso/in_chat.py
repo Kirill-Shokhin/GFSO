@@ -15,13 +15,14 @@ from gfso import past, store
 from gfso.adapters import git as G, worktrees as W
 from gfso.adapters.execution import component
 from gfso.config import DEFAULT_PROJECT
-from gfso.core.types import HOST, RoleLost, Signal, State, TaskId
+from gfso.core.graph.model import hands_at
+from gfso.core.types import HOST, AgentsRefused, PlaceUnavailable, RoleLost, Signal, State, TaskId
 from gfso.engine import Engine
 from gfso.observe import holds, on_the_base, pin_key
 from gfso.places import cheap_to_ask
 from gfso.roster import default_agents
 from gfso.executions import execution_of, performed_in, refuse_lost
-from gfso.workspaces import accepted_branch, consent_start, performer, repository, validator_workdir
+from gfso.workspaces import accepted_branch, consent_start, no_session_would_start, performer, repository, validator_workdir
 
 
 def work_branch(engine: Engine) -> str:
@@ -435,9 +436,17 @@ def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]
             return {"refused": True, "error": f"NOT accepted — {commit} is no commit of {place}: name the commit your "
                                               f"work starts from, or the work tree it is done in (`place=<its path>`)"}, {}
         # …a holder whose hands perform its node: the commit its place, made now, stands at, as the system's own ACCEPT
-        elif ((t := engine.graph.get_task(tid)) is not None and t.state == State.OFFERED and str(t.assignee) == str(source)
-              and (start := consent_start(engine, default_agents(), t))):
-            got["_recorded"] = (None, start["commit"], None)
+        elif (t := engine.graph.get_task(tid)) is not None and t.state == State.OFFERED and str(t.assignee) == str(source):
+            try:
+                start = consent_start(engine, default_agents(), t)
+            except PlaceUnavailable as e:
+                if (hands := hands_at(engine.graph, t)) is None or isinstance(e, AgentsRefused):
+                    raise
+                engine.place_down(e.place, str(e))
+                return {"refused": True, "error": f"NOT accepted — {no_session_would_start(hands, str(e))}; or ACCEPT as you "
+                                                  f"did once that place answers. Nothing was sent"}, {}
+            if start:
+                got["_recorded"] = (None, start["commit"], None)
         return None, got
     return _read_for_a_deliver(engine, tid, source, named, commit, serves) if sig == "DELIVER" else (None, {})
 

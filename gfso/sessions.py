@@ -12,7 +12,7 @@ from gfso.llm import session_calls
 from gfso.adapters.llm.base import RoundOver
 from gfso.adapters.llm.stats import TIMED_OUT, stat_line, calls_of, refused_by_limit
 from gfso.core.graph.model import generation_of_task, hands_at, project_now
-from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State
+from gfso.core.types import EXECUTOR_STATES, HOST, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State
 from gfso.engine.events import emit_cb, quoted
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
 from gfso.executions import execution_of, refuse_a_session_here, refuse_lost, where_it_runs
@@ -190,8 +190,8 @@ def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt
 
 def unattended_here(engine, agents, task) -> None:
     """THE WORK THE SYSTEM DISPATCHES IS DONE WITH NOBODY WATCHING — so it runs where its place allows it
-    (`ExecutionPort.agents_refused`): refused before anything of it runs, the plan's checks of its place included; the
-    refusal is its project's stop (`delegate._the_place_is_down`)."""
+    (`ExecutionPort.agents_refused`): refused before anything of it runs, the plan's checks of its place included
+    (`delegate._the_place_is_down`)."""
     refuse_lost(engine, agents, task)
     refuse_a_session_here(engine, agents, task)
     if why := execution_of(engine, agents, task).agents_refused():
@@ -276,7 +276,7 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
         stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, llm, "executor", "executor.md",
                                  executor_packet(engine, task, cwd, unjoined, seen, lost, ex), serves,
                                  "delegated_execution", cwd, cap, tasks=(task,), ex=ex)
-        return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, observed)
+        return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, observed, ex)
 
 
 def _has_an_observer(engine, agents, task_id, executor_id) -> bool:
@@ -287,16 +287,17 @@ def _has_an_observer(engine, agents, task_id, executor_id) -> bool:
 
 
 def unread_streams(engine) -> bool:
-    """Asked before each dispatch, a stop standing or none: a move whose session is gone with its stream unread stops the
-    project for a person (True), and a stop made meanwhile names each such move. A move the system's own fault
-    left unread (`SessionCalls.round`) holds its node alone, the first time."""
+    """Asked before each dispatch, a stop standing or none: a move whose session is gone with its stream unread is noted on
+    its node, its issuer's to end (`unread.blocker`) — and where a machine holds or issues a live node, whose turn that
+    may be, stops the project for a person (True), a stop made meanwhile naming each such move. A move the system's own
+    fault left unread (`SessionCalls.round`) holds its node alone, the first time."""
     lost = False
     for tid, rec in unread.marks(engine.graph).items():
         if not rec.get("ended") and (why := unread.ended(rec)):
             lost |= unread.note(engine.graph, tid, rec["session"], ended=why)
-    if lost or engine.stops.held_for_a_person():
+    if stops := (lost or engine.stops.held_for_a_person()) and engine.a_machine_holds():
         engine.stops.stop_for_the_moves()
-    return lost
+    return lost and stops
 
 
 #: the states a session is spawned in
@@ -306,11 +307,14 @@ CONSENTED = ("EXECUTING", "REWORKING")
 CONTINUED_AT = ("max_turns", TIMED_OUT)
 
 
-def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, observed) -> dict:
+def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, observed, ex) -> dict:
     """What a round whose session called the system amounts to, its processes gone: read off the LOG. Moves made in a
     stream found not to be the session's own stop the project for a person — they stand on the record, settle nothing
-    and no validation of them starts (§10.3: the log only grows). A fault of the system's met answering it, or reading its
-    stream at its end, goes to the round's outer door: what landed stays on the log, held for its issuer, unsettled."""
+    and no validation of them starts (§10.3: the log only grows); in one merely not read at its end they hold their nodes
+    so, and the project only where a machine holds or issues a live one. A fault of the system's met answering it, or
+    reading its stream at its end, goes to the round's outer door: what landed stays on the log, held for its issuer,
+    unsettled. So does its place (`ex`) down under it, nothing moved: the round's own end, whatever the project stands
+    stopped for."""
     tid = serves.task_id
     over, moved, calls = serves.over(), serves.moved, calls_of(llm)
     out = {"task_id": str(tid), "stats": stats}
@@ -325,7 +329,8 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
         if serves.failed and not (serves.distrust or serves.checked):
             raise RuntimeError(serves.failed)
         if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
-            serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
+            serves.held(f"the stream of that session is not to be trusted: {why}",
+                        stop=bool(serves.distrust) or engine.a_machine_holds())
             return {**out, "untrusted": why}
         # …a fault met at a call the session then retried: its stream read clean, the move settles, and the fault its
         # call's answer said is on its record is — counted by the same-again rule (`Engine.round_failed`)
@@ -344,9 +349,14 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
                 p.put_by(_cb)
         return {**out, "status": "superseded"}
     past, ended = _past_disk(next(iter(serves.places.values())).execution, cwd)
-    stopped = (engine.stops.paused() or {}).get("place")
-    if serves.failed and not stopped and not refused_by_limit(calls):
-        raise RuntimeError(serves.failed)
+    if not refused_by_limit(calls):
+        # …its last move answered so, or a fault of the system's met over a place that does not answer
+        # …said with the place, where the stop or the node's wait keeps it
+        if down := serves.place_down or serves.failed and ex.files is not HOST and (why := ex.unavailable()) and (
+                ex.name, f"{why} (met as {serves.failed[:300]})"):
+            raise PlaceUnavailable(*down)
+        if serves.failed:
+            raise RuntimeError(serves.failed)
     last = calls[-1] if calls else {}
     bound = last.get("stop_reason") if last.get("stop_reason") in CONTINUED_AT else None
     if not refused_by_limit(calls):         # …a call nothing answered is no session's own end
@@ -354,7 +364,7 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
                                    "it called nothing")
             + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
     return {**out, "status": "unmoved", "bound": bound, "refused": serves.refused, "cut": bool(last.get("transport_torn")),
-            "limit": refused_by_limit(calls) or bool(stopped), "past_disk": past, "disk_ended": ended}
+            "limit": refused_by_limit(calls), "past_disk": past, "disk_ended": ended}
 
 
 def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistry",
@@ -391,7 +401,7 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     with serves.round(_cb := emit_cb(engine, "delegate")):
         stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "consent", "consent.md", packet, serves,
                                  "delegated_consent", here, work=False)
-        return _by_the_log(engine, agents, serves, llm, here, stats, _cb, lambda: False)
+        return _by_the_log(engine, agents, serves, llm, here, stats, _cb, lambda: False, ex)
 
 
 def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRegistry, _llm=None) -> dict:
@@ -440,4 +450,4 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
         stats, llm, _cb = _spawn(engine, top_id, executor_id, cfg, _llm, "scope-executor", "executor_scope.md",
                                  scope_packet(engine, top, order, cwd, unjoined, seen, lost, ex), serves,
                                  "delegated_execution", cwd, cap, tasks=tuple(todo), ex=ex)
-        return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, lambda: True)
+        return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, lambda: True, ex)

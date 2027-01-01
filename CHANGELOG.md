@@ -21,6 +21,12 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   answers only the page's read (no frontier) — the verb's whole answer is `POST /api/run/get_graph`.
 
 ### Changed
+- In a project whose live nodes people hold and issue, the trouble of one node a named executor performs is that node's:
+  an account's limit, a refused credential or its place down leaves it waiting for its next try (`waits_for_retry` on
+  `get_task` and its step: the cause, since when, until when, its issuer's moves), a repeated fault of the system's parks
+  it with its report, and a stream not read at its end leaves its move to its issuer. The first live node a role holds or
+  issues brings the project's stop back; a stream found forged stops it always. An ACCEPT naming an executor whose place
+  is down is refused naming `perform="chat"`, nothing written.
 - Where a node's issuer chose the validator (`set_checker`), each delivery of that node is validated with no further
   call, under a mode or none, by the registered validator or, with none registered, a fresh one over the commit its
   DELIVER records; the choice starts it at no other node. With no mode the choice is now taken, and the PASS waits for it.

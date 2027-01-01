@@ -219,15 +219,17 @@ class Stops:
         self._emit("pause", f"STOPPED: {said} — nothing new starts")
         return True
 
-    def stop_for_the_limit(self, role: str, lifts_at: Optional[float]) -> dict:
+    def stop_for_the_limit(self, role: str, lifts_at: Optional[float], land=None) -> Optional[dict]:
         """THE ACCOUNT'S LIMIT IS A STOP IN SUBSTANCE: while it refuses every call nobody can move, so no bound may run
         (docs/notes/PROJECT_CLOCK.md, case 10). The system stops the project until the limit lifts — when the CLI said,
-        else after LIMIT_RETRY_S, when the next refused call (a second's probe) stops it again."""
+        else after LIMIT_RETRY_S, when the next refused call (a second's probe) stops it again. `land`: where this stop and
+        the two below land instead of the project, in `pause`'s own arguments — the one node's wait, where no machine holds
+        or issues a live node (`Engine.a_machine_holds`)."""
         until = float(lifts_at) + LIFT_MARGIN_S if lifts_at else time.time() + LIMIT_RETRY_S
-        return self.pause("system", f"the account's usage limit refused {role}'s call — until "
-                                    f"{datetime.fromtimestamp(until):%Y-%m-%d %H:%M}", until)
+        return (land or self.pause)("system", f"the account's usage limit refused {role}'s call — until "
+                                              f"{datetime.fromtimestamp(until):%Y-%m-%d %H:%M}", until)
 
-    def stop_for_the_account(self, role: str, why: str, remedy: Optional[str] = None) -> dict:
+    def stop_for_the_account(self, role: str, why: str, remedy: Optional[str] = None, land=None) -> Optional[dict]:
         """AN ACCOUNT THAT REFUSES AUTHENTICATION IS A STOP IN SUBSTANCE, as the limit is: no call of any role answers
         until a person sets its credential (`remedy`, the provider's words), and the redials of a cut call spent an hour
         on it while every bound ran (GB_c_compiler_tncfs1160, 2026-10-23 11:29–12:29: four nodes timed out). Stopped, and
@@ -236,8 +238,8 @@ class Stops:
         until = time.time() + LIMIT_RETRY_S
         said = remedy or (f"the account refused authentication ({why[:160]}): set its credential again "
                           f"(`gfso credential <provider>`)")
-        return self.pause("system", f"{role}'s call: {said}; asked again {datetime.fromtimestamp(until):%Y-%m-%d %H:%M}, "
-                                    f"or once a credential is set", until, account=self._account_stamp() or "")
+        return (land or self.pause)("system", f"{role}'s call: {said}; asked again {datetime.fromtimestamp(until):%Y-%m-%d %H:%M}"
+                                    + ("" if land else ", or once a credential is set"), until, account=self._account_stamp() or "")
 
     def probe_the_account_with(self, stamp) -> None:
         """Hand the engine `stamp()`: the credential store's state as one string, changed by any credential set
@@ -251,10 +253,10 @@ class Stops:
         except Exception:                               # noqa: BLE001 — a probe that fails says nothing changed
             return None
 
-    def stop_for_the_place(self, place: str, why: str) -> dict:
+    def stop_for_the_place(self, place: str, why: str, land=None) -> Optional[dict]:
         """AN EXECUTION PLACE DOWN IS A STOP IN SUBSTANCE, as the limit is: no session of any role can start, so nobody
         can move (PROJECT_CLOCK.md, case 14). Stopped until the place answers its probe (`lift_the_system_stop`)."""
-        return self.pause("system", why, place=place)
+        return (land or self.pause)("system", why, place=place)
 
     def probe_the_place_with(self, probe) -> None:
         """Hand the engine the probe of where its project runs — `probe(place)`: why the place its stop names cannot

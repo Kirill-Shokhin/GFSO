@@ -109,12 +109,12 @@ def session_moved_nothing(engine, mark: dict) -> bool:
                    or engine.parking.with_the_issuer(TaskId(tid), since=n) for tid, n in mark.items())
 
 
-def _the_place_is_down(engine, e: Exception) -> bool:
-    """Did a round meet its execution place down outside a model call (a git or a copy in the container)? Then it is
-    the stop a booked call makes (`Engine.stop_for_the_place`), and the round answered nothing. Not a refusal of one node
-    no wait lifts (`AgentsRefused`): its probe would answer at once, and the project's other nodes go on."""
+def _the_place_is_down(engine, e: Exception, node_id) -> bool:
+    """Did a round of `node_id` meet its execution place down outside a model call (a git or a copy in the container)?
+    Then it lands where a booked call's does (`Engine.place_down`), and the round answered nothing. Not a refusal of one
+    node no wait lifts (`AgentsRefused`): its probe would answer at once, and the project's other nodes go on."""
     if down := isinstance(e, PlaceUnavailable) and not isinstance(e, AgentsRefused):
-        engine.stops.stop_for_the_place(e.place, str(e))
+        engine.place_down(e.place, str(e), node_id)
     return down
 
 
@@ -291,7 +291,8 @@ class Dispatcher:
     def _refused_here(self, task_id) -> bool:
         """Is this round of `task_id` refused where it runs (`sessions.unattended_here`)? Asked
         BEFORE its executor's ACCEPT, as the workdir is: then nothing is signalled — no obligation the executor never
-        consented to — and the refusal is the project's stop; the round, freed, runs once the stop lifts."""
+        consented to. Its place down is the round's own end (`_door`), its key kept until its next try: freed here, the
+        loop the round's end wakes claimed it again at once."""
         task = self._engine.graph.get_task(TaskId(str(task_id)))
         try:
             unattended_here(self._engine, self._agents, task_id)
@@ -299,9 +300,8 @@ class Dispatcher:
             self._say_lost(task_id, str(e.why))
             self._re_issued(task)
             return True
-        except PlaceUnavailable as e:
-            if not _the_place_is_down(self._engine, e):
-                self._say_lost(task_id, str(e.why))
+        except AgentsRefused as e:
+            self._say_lost(task_id, str(e.why))
             return True
         # …its role taken by another project since the round was claimed: that one's performs nothing here
         return task is not None and performer(self._engine, self._agents, task.assignee, task)[0] is None
@@ -482,14 +482,14 @@ class Dispatcher:
 
     def _door(self, task_id: TaskId, key: str, body) -> None:
         """THE ONE DOOR A ROUND ENDS THROUGH — an executor's, a consent's, a scope's — whatever it raised: the execution
-        place down is the project's stop, and the round comes back once it lifts (`_wait_out_limit`); anything else is
-        the system's fault, never the node's: a tech report on the node, with its class and place — a repeat of one stops
-        the project for a person (`Engine.round_failed`) —, and the node PARKED for its issuer, no second session (the author: «перезапуск … сливать токены вместо решения»). Raised before a
+        place down is the project's stop or the node's wait, and the round comes back once it lifts (`_wait_out_limit`);
+        anything else is the system's fault, never the node's: a tech report on the node, with its class and place — a
+        repeat of one stops a project a machine holds for a person (`Engine.round_failed`) —, and the node PARKED for its issuer, no second session (the author: «перезапуск … сливать токены вместо решения»). Raised before a
         round's own `try`, the thread died with the key spent and nothing on the record: a graph which simply stops."""
         try:
             body()
         except Exception as e:                          # noqa: BLE001 — every end of a round is on the record
-            if _the_place_is_down(self._engine, e):
+            if _the_place_is_down(self._engine, e, task_id):
                 return self._wait_out_limit(task_id, key, "the round's")
             if isinstance(e, RoleLost):       # …gone as its round began: the round freed, it starts once the role is back
                 self._seen.discard(key)
@@ -1020,7 +1020,7 @@ class Dispatcher:
                 ret = self._scope_validate(self._engine, top_id, self._agents, sign=sign)
             except Exception as e:                      # noqa: BLE001 — a failed run is not a verdict
                 log.warning(f"auto-validate of scope {top_id} failed: {e}")
-                _the_place_is_down(self._engine, e)     # …the place's stop, where it is one
+                _the_place_is_down(self._engine, e, top_id)
                 ret = NOT_STARTED
             if ret == "rejected":
                 self._seen.discard(vkey)                # revalidates, on the standing records, when the graph moves
@@ -1399,14 +1399,19 @@ class Dispatcher:
         spent — the round comes back when the limit can have lifted, probed every LIMIT_RETRY_S as the issuer's door
         does, and the node's own clock still bounds it (§12.2). Read as an unreadable report, two limit-ended sessions
         parked a node for the 2.5 h of the window and after it (GB_c_compiler_tncfs1160, 2026-10-23). An execution place
-        down is the same stop (`Engine.stop_for_the_place`): read as a cut call and then an unreadable report, a dead
-        Docker daemon parked the first leaf in 8 min (GB_sql_database_tnij0m952). `why`: what refused it where no place
-        is down — a validation's not-started run names no limit it never met (its copy failed: `snapshots.Uncopied`)."""
+        down is the same stop (`Engine.place_down`): read as a cut call and then an unreadable report, a dead
+        Docker daemon parked the first leaf in 8 min (GB_sql_database_tnij0m952). Where the project goes on, the wait is
+        said on the node (`Parking.wait_for_retry`), until what refused it lifts where that is known. `why`: what refused
+        it where no place is down — a validation's not-started run names no limit it never met (its copy failed:
+        `snapshots.Uncopied`)."""
         stop = self._engine.stops.paused() or {}
+        met, until = self._engine.parking.what_refused(task_id)
         # …a stop only a person lifts holds the dispatcher itself: no clock of the round's beside it
-        wait = self._engine.stops.stop_wait_s() or (0 if stop else LIMIT_RETRY_S)
+        wait = self._engine.stops.stop_wait_s() or (0 if stop else max(1.0, until - time.time()) if until else LIMIT_RETRY_S)
+        if met and not stop:
+            self._engine.parking.wait_for_retry(task_id, met, time.time() + wait)
         self._give_back(key, wait)
-        why = f": {stop['why']}" if stop.get("place") or stop and not stop.get("until") else why
+        why = f": {stop['why']}" if stop.get("place") or stop and not stop.get("until") else f": {met}" if met else why
         self._engine.emit_info("delegate", f"{task_id}: {whose} call was refused{why} — asked again in {wait:.0f}s; "
                                            f"nothing was answered, so this spends none of the node's retries")
 
@@ -1432,7 +1437,7 @@ class Dispatcher:
                 ret = self._validate(self._engine, task_id, self._agents, **({"sign": sign} if not sign else {}))
             except Exception as e:                      # noqa: BLE001 — a failed run is not a verdict
                 log.warning(f"auto-validate failed on {task_id}: {e}")
-                _the_place_is_down(self._engine, e)     # …the place's stop, where it is one
+                _the_place_is_down(self._engine, e, task_id)
                 ret = NOT_STARTED                       # …nothing was asked, so nothing is counted
             t = self._engine.graph.get_task(task_id)
             if ret == "rejected":

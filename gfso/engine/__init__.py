@@ -6,6 +6,7 @@ from contextvars import ContextVar
 import contextlib
 import contextvars
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
@@ -1646,15 +1647,17 @@ class Engine:
 
     def round_failed(self, task_id, what: str) -> bool:
         """A round of this node failed in the system: a tech report on it — and is it the same again, one reported, open
-        and the node not begun afresh since (`audit.begun_afresh`)? Then the project is stopped for a person: the issuer's
-        decisions on the work are counted by nothing (§12.15), the system's own failures are not decisions on it."""
+        and the node not begun afresh since (`audit.begun_afresh`)? Then, where a machine would re-issue it
+        (`a_machine_holds`), the project is stopped for a person: the issuer's decisions on the work are counted by nothing
+        (§12.15), the system's own failures are not decisions on it. Where none would, the node is parked for its issuer
+        with its report, and nothing else waits."""
         head = "its round failed in the system: "
         was = [r for r in self.tech_reports() if r.get("node") == str(task_id) and r["role"] == "dispatcher"
                and r["text"].startswith(head)]
         again = bool(was) and not begun_afresh(self._audit.get_entries(TaskId(str(task_id))),
                                                was[-1].get("log_at", 0))
         self.tech_report(head + what, "dispatcher", "system", task_id)
-        if again:
+        if again and self.a_machine_holds():
             self.stops.pause("system", f"{task_id}: its round failed in the system again ({what[:300]}) — the same would "
                                        f"meet the next one; the tech reports on it say where. `start_project` (or Start on "
                                        f"the page) buys one round more")
@@ -2174,24 +2177,25 @@ class Engine:
             except Exception as e:
                 log.warning(f"usage record could not be marked as counted ({e}) — the next drain may count it again")
             n += 1
+            if c.get("output_tokens"):
+                self.parking.answered(node_id)
             # …THE ONE PLACE EVERY ROLE'S CALL PASSES: a call the account's limit refused, or one its execution place
-            # could not start, stops the project — on the provider's own reading of how it ended (`headless._ended`,
-            # `PlaceUnavailable`): the engine reads no transport's words
+            # could not start, stops the project, or holds its node alone (`_lands_on`) — on the provider's own reading of
+            # how it ended (`headless._ended`, `PlaceUnavailable`): the engine reads no transport's words
             if c.get("unrecorded"):      # …commands past the system's record: no probe says it is over, a person does
                 self.stops.pause(SYSTEM, str(c.get("error")))
-            elif c.get("ended") in ("limit", "unavailable", "unauthorized") and not self.system_carries_work():
-                # …only where the system's roles carry its work: the stop keeps their calls from burning the clocks
-                # while nobody can answer. A graph people hold spends nothing by itself, so a stop there froze the
-                # people's clocks for one person's AI review (ui's human-door probe, 2026-11-14); the asker has the
-                # refusal in the verb's own answer
-                self.emit_info("account", f"{c.get('stage') or stage}'s call ended {c.get('ended')} — nothing of the "
-                                          f"system's runs here, so the project goes on: {str(c.get('error'))[:200]}")
-            elif c.get("ended") == "limit":
-                self.stops.stop_for_the_limit(str(c.get("stage") or stage), c.get("limit_resets_at"))
-            elif c.get("ended") == "unavailable":
-                self.stops.stop_for_the_place(str(c.get("place")), str(c.get("error")))
-            elif c.get("ended") == "unauthorized":
-                self.stops.stop_for_the_account(str(c.get("stage") or stage), str(c.get("error")), c.get("remedy"))
+            elif c.get("ended") in ("limit", "unavailable", "unauthorized"):
+                # …a graph people hold goes on by their own moves, so a stop there froze the people's clocks for one
+                # person's AI review (ui's human-door probe, 2026-11-14); the asker has the refusal in the verb's own answer
+                if land := self._lands_on(node_id):
+                    self.emit_info("account", f"{c.get('stage') or stage}'s call ended {c.get('ended')} — no machine holds "
+                                              f"or issues a live node here, so the project goes on: {str(c.get('error'))[:200]}")
+                if c["ended"] == "limit":
+                    self.stops.stop_for_the_limit(str(c.get("stage") or stage), c.get("limit_resets_at"), land)
+                elif c["ended"] == "unavailable":
+                    self.stops.stop_for_the_place(str(c.get("place")), str(c.get("error")), land)
+                else:
+                    self.stops.stop_for_the_account(str(c.get("stage") or stage), str(c.get("error")), c.get("remedy"), land)
         # told to live observers the moment it is booked (not persisted: the ledger itself is the record), so an open
         # page re-reads its spend when there is something new rather than on a clock of its own
         if n:
@@ -4530,18 +4534,35 @@ class Engine:
             self.validator_chosen(t.id) or staffed and self.observes_by_itself(t.id)
             for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
+    def a_machine_holds(self) -> bool:
+        """Does a machine hold (Del) or issue a live node? THE ONE QUESTION THE SYSTEM'S OWN STOPS ASK — an account's, a
+        place's, a repeated fault's, a stream's left unread: where one does, nobody can make its moves while that lasts;
+        where none does, the trouble is the one node's whose session met it (§12.5: an escalation cascades nothing). Hands
+        are no such machine, nor a validator chosen or observing: their node's holder or issuer has his moves."""
+        return any(self.system_moves_for(t.assignee) or self.system_moves_for(self._graph.issuer_of(t.id))
+                   for t in self.all_tasks() if t.state not in TERMINAL_STATES)
+
+    def _lands_on(self, node_id):
+        """Where a limit, a refused account or a dead place lands: None, the project's stop — or the node that met it."""
+        return None if self.a_machine_holds() else functools.partial(self.parking.refused, node_id)
+
+    def place_down(self, place: str, why: str, node_id=None) -> None:
+        """An execution place met down outside a model call, by a round of `node_id` or, None, by a party's own verb, whose
+        answer says it."""
+        self.stops.stop_for_the_place(place, why, self._lands_on(node_id))
+
     def _machine_holds_a_live_node(self) -> bool:
         """A live node held or issued by a machine, or one its holder had the system's sessions perform (`hands_at`).
         The person's own moves are never the system's (§10.1). A node the standing agent's name issues counts too where the
         project's own validator observes its deliveries by itself and no person carries its work; worked in its holder's
         chat (`held_in_chat`), the person's agent carries it and its check is that agent's call. It decides the clock's
-        frame and an account's stop (`system_carries_work`), never what a server's start holds: that asks nothing
-        (`runtime.Held`)."""
-        machine, me = self.system_moves_for, str(_config_agent_id())
+        frame and the page's switch (`system_carries_work`), never the system's own stops (`a_machine_holds`) nor what a
+        server's start holds: that asks nothing (`runtime.Held`)."""
+        me = str(_config_agent_id())
         # …a scope's instrument checks no one's seam outside it
         checks = self.workforce.has_an_instrument() and not _mode_scopes(self._graph)
-        return any(machine(t.assignee) or machine(self._graph.issuer_of(t.id)) or hands_at(self._graph, t)
-                   or checks and str(self._graph.issuer_of(t.id)) == me and not _held_in_chat(self._graph, t)
+        return self.a_machine_holds() or any(
+                   hands_at(self._graph, t) or checks and str(self._graph.issuer_of(t.id)) == me and not _held_in_chat(self._graph, t)
                    and _observes_by_itself(self._graph, t)
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 

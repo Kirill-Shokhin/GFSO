@@ -184,7 +184,7 @@ def test_only_the_system_s_stop_is_started_by_the_probe(tmp_path):
 def test_a_scope_validation_that_met_the_dead_place_spends_no_retry_and_parks_nothing(tmp_path, monkeypatch):
     """The scope's door as the node's: a `PlaceUnavailable` out of its validation (the snapshot's copy or its removal
     in the container) is the place's stop, not a validation that returned no verdict (critic over 849b6f2)."""
-    e = make_engine(llm=None)
+    e = carried_by_the_system(make_engine(llm=None))
 
     def down(*a, **k):
         raise PlaceUnavailable("e3-linux", DOWN)
@@ -245,7 +245,7 @@ def _dead_place(tmp_path, monkeypatch):
 
 def test_the_validation_door_names_the_place_down(tmp_path, monkeypatch):
     ex = _dead_place(tmp_path, monkeypatch)
-    e = make_engine(llm=None)
+    e = carried_by_the_system(make_engine(llm=None))
     e.start()
     T.TOOLS["create_task"](e, "root", {"description": "r", "criteria": [criterion("c", "C")]})
     e.wait_idle()
