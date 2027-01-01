@@ -229,7 +229,7 @@ def test_a_deciding_call_with_no_answer_is_no_verdict_and_the_next_round_decides
 
 def test_a_round_that_read_nothing_resets_no_parts_reading(engine, monkeypatch):
     _first(engine, monkeypatch)
-    _review(engine, monkeypatch, Silent(GOAL, [FIRST], which="Assess EVERY parent criterion", extra={"g1": {}}))
+    _review(engine, monkeypatch, Silent(GOAL, [FIRST], **SILENT_PLAN))
     r = Reader(REWORDED, [still(("1", "unprobed_condition"))])
     assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == ["undecided: [k1] it logs its errors"]
     assert not [p for p in r.prompts if PARTS in p], "the part's goal was read again after a round that read nothing"
@@ -245,7 +245,8 @@ def test_an_open_finding_outlives_a_fresh_reading_of_its_standing_goal(engine, m
     assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == ["undecided: [k1] it logs its errors"]
 
 
-SILENT_PLAN = dict(which="Assess EVERY parent criterion", extra={"g1": {}})
+#: a round whose plan is read by nothing: the one call of it, and the one more an unread reply is asked by
+SILENT_PLAN = dict(which="Assess EVERY parent criterion", extra={"g1": {}}, silent=2)
 
 
 def test_an_old_goals_finding_never_enters_the_new_goals_list(engine, monkeypatch):

@@ -13,7 +13,7 @@ import re
 # Every fenced block, each matched up to its OWN closing fence. A greedy single match spanned from
 # the first fence to the last, so a reply that emitted more than one block (observed live: models
 # echo the schema, then answer) parsed as nothing — and a checker with no verdict is a checker that
-# silently fails closed. Blocks are tried in order; the first that satisfies the schema wins.
+# silently fails closed. Every block is read; those that satisfy the schema are the reply's answers (`_whole_answers`).
 FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 #: a backslash and what it escapes, read as JSON's own lexer reads them: `\u` only with its four hex digits
@@ -64,20 +64,24 @@ RETRY_SUFFIX = ("\n\nYour previous output could not be parsed against the schema
 
 
 def why_unread(text: str, schema: dict) -> str:
-    """What the parser met in a reply it could not read — the JSON error and where, with the text around it, or the
-    required keys it lacks — '' where it met nothing wrong. One reading for the retry that tells the model and the
-    record that tells the issuer: the record held only the text's last 400 characters, which ended a valid object, and
-    the cause of a stranger's unread report (s17c) was lost with the text before them."""
+    """What the parser met in a reply it could not read — the JSON error and where, with the text around it, the
+    required keys it lacks, or that its answers differ — '' where it met nothing wrong. One reading for the retry that
+    tells the model and the record that tells the issuer: the record held only the text's last 400 characters, which
+    ended a valid object, and the cause of a stranger's unread report (s17c) was lost with the text before them."""
     # …in the candidate the parser tried: the fenced block, else the object after the prose, else from its first brace
     t = (text or "").strip()
     blocks = [m.group(1) for m in FENCED.finditer(t)] or _bare_objects(t) or [t[t.find("{"):] if "{" in t else t]
+    required, broken, obj = (schema or {}).get("required", ()), "", None
     try:
         obj = _loads(max(blocks, key=len))          # as the parser it explains reads
     except json.JSONDecodeError as e:
-        return (f"The JSON is invalid: {e.msg} at line {e.lineno} column {e.colno}, here: "
-                f"{json.dumps(e.doc[max(0, e.pos - 160):e.pos + 60], ensure_ascii=False)}")
-    missing = [k for k in (schema or {}).get("required", ()) if not isinstance(obj, dict) or k not in obj]
-    return f"The object lacks the required keys: {', '.join(missing)}." if missing else ""
+        broken = (f"The JSON is invalid: {e.msg} at line {e.lineno} column {e.colno}, here: "
+                  f"{json.dumps(e.doc[max(0, e.pos - 160):e.pos + 60], ensure_ascii=False)}")
+    # …where no key is required, the pieces of one broken object may read as answers: it is told what broke it
+    if (required or not broken) and len(_whole_answers(text, schema or {})) > 1:
+        return "The reply holds more than one whole answer and they differ, so none was read: give only the final one."
+    missing = [k for k in required if not isinstance(obj, dict) or k not in obj]
+    return broken or (f"The object lacks the required keys: {', '.join(missing)}." if missing else "")
 
 
 def retry_suffix(text: str, schema: dict) -> str:
@@ -111,7 +115,13 @@ def schema_instruction(schema: dict) -> str:
 
 
 def _bare_objects(text: str) -> list:
-    """Every top-level `{...}` in the text, brace-balanced and string-aware, outermost first.
+    """Every top-level `{...}` in the text (`_object_spans`)."""
+    return [text[a:b] for a, b, _ in _object_spans(text)]
+
+
+def _object_spans(text: str) -> list:
+    """(start, end, left open?) of every top-level `{...}` in the text, brace-balanced and string-aware, in order, and of
+    one nothing closes, up to the next fence.
 
     Not a JSON parser and not a repairer: it only decides where an object STARTS and ENDS so the
     real parser can be handed a clean candidate. A quoted brace inside a probe command
@@ -139,11 +149,13 @@ def _bare_objects(text: str) -> list:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    out.append(text[start:j + 1])
+                    out.append((start, j + 1, False))
                     break
             j += 1
-        if depth != 0:                     # unterminated: nothing further can balance either
-            return out
+        if depth != 0:                     # left open: nothing balances it before the next fence, and a repair may read it
+            end = fence if (fence := text.find("```", start)) > 0 else n
+            out.append((start, text.rfind("}", start, end) + 1 or end, True))
+            j = end
         i = j + 1
 
 
@@ -159,12 +171,23 @@ def holds_an_object(text: str) -> bool:
 
 
 def parse_structured(text: str, schema: dict):
-    """The FIRST candidate in the reply that is a dict carrying the schema's `required` keys, or None.
+    """The reply's one answer: the dict carrying the schema's `required` keys, or None — where none does, or where the
+    reply holds several that differ.
 
-    Candidates: each fenced block in order, then the bare text. Trying them all is what makes a
-    schema-echo (or any preamble block) harmless — it parses as JSON but lacks the required keys, so
-    it is skipped rather than swallowing the real answer."""
-    # …AND THE FIRST BALANCED OBJECT IN THE BARE TEXT, which is the shape that actually cost
+    TWO ANSWERS ARE NO ANSWER. A model answers, reconsiders in the same reply and writes a second whole object: five
+    replies of 971 to one question, each corrected from «not stated» to «stated», and the first was read. Nor is the last
+    one read: every verdict comes through here, and a FAIL followed by a PASS would become a PASS. Read as nothing, a
+    reply gives neither a verdict nor a cut, and its caller asks again or holds, as for any reply it could not read."""
+    answers = _whole_answers(text, schema)
+    return answers[0] if len(answers) == 1 else None
+
+
+def _whole_answers(text: str, schema: dict) -> list:
+    """The different answers of the reply, by value, in order.
+
+    Candidates: each fenced block, then the bare text, then each object in it. Trying them all is what makes a
+    schema-echo (or any preamble block) harmless — it parses as JSON but lacks the required keys, so it is no answer."""
+    # …AND THE BALANCED OBJECTS IN THE BARE TEXT, which is the shape that actually cost
     # money. Fenced blocks were handled and so was a bare payload; what was not is a report that
     # writes a sentence first and then emits its JSON WITHOUT a fence — `json.loads` sees the
     # prose and fails, the engine records no verdict, and the node waits for a validation that
@@ -173,16 +196,30 @@ def parse_structured(text: str, schema: dict):
     # paid validation round decided nothing — two of the two runs hit it, one twice.
     # Balanced braces, string-aware: a substring found by regex would split on the first `}`
     # inside a quoted probe command. Malformed JSON still fails, save the closers `_restored` identifies.
-    candidates = ([m.group(1) for m in FENCED.finditer(text or "")]
-                  + [(text or "").strip()] + _bare_objects(text or ""))
+    text = (text or "").strip()
+    objects, taken, found = _object_spans(text), [], []
+    fenced, bare = [m.span(1) for m in FENCED.finditer(text)], [(0, len(text)), *((a, b) for a, b, _ in objects)]
     # as written first; then the closers its schema places, before `_restored`'s narrower lift — which, first, nested a
     # validator's later entries inside an earlier entry's probe list (critic, fuzz: 19 of 600, 0 in this order)
     for read in (_parsed, lambda raw: _closed(raw, schema), lambda raw: _restored(raw, schema)):
-        for raw in candidates:
-            obj = read(raw)
-            if isinstance(obj, dict) and _answers(obj, schema):
-                return obj
-    return None
+        for spans in (fenced, bare):
+            # …where no key is required nothing tells an answer from an object quoted in prose (`prints {}`): the fenced
+            # ones are the answers then, as the format asks
+            if taken and spans is bare and not schema.get("required"):
+                break
+            for a, b in spans:
+                # …each stretch of the text by the first pass that reads it, and every stretch: the passes ended at the
+                # first answer found, and a FAIL with one trailing comma, read when it stood alone, gave way to the PASS
+                # after it
+                if not any(a < d and c < b for c, d, _ in taken) and isinstance(obj := read(text[a:b]), dict) and _answers(
+                        obj, schema):
+                    taken.append((a, b, obj))
+    # …from the first object left open on, a bare object may differ from an answer and is none by itself: where that one
+    # ends nobody can say, and a FAIL cut short gave way to the PASS after it
+    cut = min((a for a, _, left_open in objects if left_open), default=len(text))
+    for *_, obj in taken:
+        found += [obj] if obj not in found else []
+    return found if len(found) > 1 or any(a < cut or (a, b) in (*fenced, bare[0]) for a, b, _ in taken) else []
 
 
 def _parsed(raw: str):

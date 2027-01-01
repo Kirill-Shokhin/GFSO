@@ -32,6 +32,9 @@ class NodeCritique:
                                              # that one asks whether the CHILDREN carry the parent,
                                              # this one whether the parent carries the GOAL.
                                              # Nothing asked it before 2026-08-21.
+    unread: tuple[str, ...] = ()             # what of it (the plan, the goal, the parts) one of several readings gave no
+                                             # answer on (`runner._united`): what the others demanded stands on the
+                                             # record, nothing is released, and it is read again
     parts_read: bool = False                 # the round read its split's PARTS against the person's words in one
                                              # call (`runner._parts_undecided`): `undecided_obligations` are theirs
     goal_read: bool = False                  # the round ASSESSED the goal's obligations (mined or

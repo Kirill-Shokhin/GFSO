@@ -136,7 +136,8 @@ def posed(goal: str, said: list, at: int) -> list[dict]:
 
 
 #: the states of one sentence of the person's (`sentence_state`)
-DEMANDED, SPLIT, SET_ASIDE, REPLACED, ANSWERED = "demanded", "unsettled", "set aside", "replaced", "answered"
+DEMANDED, SPLIT, SET_ASIDE, REPLACED, ANSWERED, HALF_READ = (
+    "demanded", "unsettled", "set aside", "replaced", "answered", "half read")
 
 
 def sentence_state(s: dict, sentences: dict) -> str:
@@ -145,12 +146,13 @@ def sentence_state(s: dict, sentences: dict) -> str:
     answered it. Replaced: a later sentence of his stands in its place, and that one is demanded or replaced by a chain
     that ends in a demanded one — «JSON», «CSV, not JSON», «XML, not CSV» leaves XML alone; the chain gone, it is back.
     Withdrawn with nothing in its place, it is his to settle: a machine ends no demand on its reading of a remark. Votes
-    that differ, or none, leave it unsettled."""
+    that differ, or none, leave it unsettled. Half read: every reading that answered set it aside, and one of its round
+    gave no answer (`partly`)."""
     said, votes = (s.get("answered") or {}).get("as"), {v.get("reads") for v in s.get("votes") or ()}
     if said:
         return DEMANDED if said == "demanded" else ANSWERED
     if votes == {"background"}:
-        return SET_ASIDE
+        return HALF_READ if s.get("partly") else SET_ASIDE
     if later := s.get("replaced_by"):
         if later.get("as") == "withdrawn":
             return SPLIT
@@ -163,9 +165,9 @@ def sentence_state(s: dict, sentences: dict) -> str:
 def obliges(g: dict, sentences: dict) -> bool:
     """Does the obligation `g` hold by the state of the sentence it is stated by? One of no sentence on record — the text
     of a goal the person does not set, a record older than the sentences, a sentence since reworded — holds as read. An
-    unsettled sentence holds as a demanded one."""
+    unsettled sentence holds as a demanded one, and a half read one what it held."""
     s = sentences.get(g.get("sentence"))
-    return s is None or sentence_state(s, sentences) in (DEMANDED, SPLIT)
+    return s is None or sentence_state(s, sentences) in (DEMANDED, SPLIT, HALF_READ)
 
 
 def clauses_of(g: dict) -> list:
@@ -532,14 +534,15 @@ def open_findings(rec: "dict | None") -> "list[str] | None":
     return (finding_keys(rec) if rec["semantic_covered"] is False else []) + [NO_VERDICT] * bool(unheard)
 
 
-def carried_findings(before: dict, rec: dict) -> None:
+def carried_findings(before: dict, rec: dict, half: bool = False) -> None:
     """The findings of a draft's last review kept on the review of the draft as it was changed (`rec`, in place), by what
     each was read over (`_findings`): one whose own read did not move stands whatever the new round said — an edit
     elsewhere is no answer to it —, and one whose read moved is the new round's to name. A round that could not be had
-    (`silent`) answers none: every one stands."""
+    (`silent`) answers none: every one stands. One that only one of its readings gave no answer in (`half`) is judged over
+    what the others read."""
     if not (before or {}).get("read") or not finding_keys(before, exclude_disputed=False):
         return
-    if not measured(rec):
+    if not measured(rec) and not half:
         rec.update({k: before.get(k) or [] for k in _NAMED}, semantic_covered=False, silent=True)
         return
     # …an undecided obligation is no longer carried here: each reading keeps its own open list while its text stands and
@@ -631,7 +634,7 @@ def finding_texts(rec: dict) -> dict:
     return out
 
 
-def carried_disputes(before: dict, rec: dict) -> dict:
+def carried_disputes(before: dict, rec: dict, half: bool = False) -> dict:
     """The answers of the last review that stand over this one: an answer stands while the text it is about does
     (`_stands`: §9.7, §11.5 — a re-admission does not re-check what is settled) — carried onto a finding of the same kind
     on the same thing whose question reads that text unchanged, one dispute to one finding, so a dispute of one conflict
@@ -639,14 +642,14 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     obligation that no finding of this round names is kept while its text stands: a round silent on it is no change to
     it; a conflict's goes with its finding — two contradictions may share their sides. One whose text moved goes: it
     answered the old text. One carried onto a finding keyed otherwise is the system's carrying (`carried_from`), not its
-    author's answer to that key. A round that measured nothing names no finding, and carries every dispute as it stood.
+    author's answer to that key. A round that read nothing names no finding, and carries every dispute as it stood.
 
     Whether one stands is `_moved`'s, alone. One that goes because what it stood on moved is listed on `rec`
     (`answers_lapsed`, in place) with why, so its owner asked again is told; kept while its finding is open and not
     answered again. One older than its text's stamp takes it from `before`'s own readings (`text_on`): it stood on
     them."""
     disputes = (before or {}).get("disputes") or {}
-    if not measured(rec):
+    if not measured(rec) and not half:
         return {k: d for k, d in disputes.items() if k != NO_VERDICT}     # …the silence answered was that round's
     old = {k: (what, about, unit) for k, what, about, unit in _findings(before)}
     heard = dict(map(tuple, rec.get("answers_read") or ()))

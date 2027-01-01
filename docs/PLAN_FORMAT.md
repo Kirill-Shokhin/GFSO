@@ -157,6 +157,10 @@ out of a criterion: they hold nothing. A criterion of the goal that is kept and 
 `goal_refused` with the check that was tried and the reason; nothing is built of such a plan, `not_read` says no review was made
 of it, and the go refuses it until a note has it mended or gives it up.
 
+`unread` in `[review]` — and in its `goal_reading`, with `partly` on a sentence of the person's words — says that a reading of that
+round gave no answer: what the readings that did answer demanded stands open by name, nothing was released on the
+rest, and the go is held until a round reads it whole.
+
 An entry of `undecided_obligations` names its `sentence` too: one of a note starts with `note`. A file without these
 fields (an earlier build's) is read as before; its next note reads the goal with it, once.
 

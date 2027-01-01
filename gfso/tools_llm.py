@@ -834,7 +834,7 @@ def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_
     finally:
         engine.record_llm_usage(Stage.UNDECIDED_OBLIGATIONS, llm, TaskId(str(root_id)))
     if found is None:
-        return ({"obligation": "the reading of the go's words did not run", "admits": "the go given again reads them"},), doc["review"]
+        return (_critic_runner.NOT_RUN,), doc["review"]
     return found[1], {**doc["review"], **(found[0] if doc["review"].get("goal_reading") else
                                           {"residue": found[0].get("residue") or []})}
 
@@ -902,7 +902,8 @@ def holds_the_go(plan: str, graph=None) -> dict:
         return {NO_VERDICT: r.get(NOT_READ) or "its review could not be had, and a round runs it again"}
     rec = {"undecided_obligations": owed, **({k: r.get(k) for k in ("criteria_verdicts", "conflicts")} if split else {})}
     said = finding_reasons(rec)
-    return {k: str(said.get(k) or "") for k in finding_keys(rec)}
+    return {**{k: str(said.get(k) or "") for k in finding_keys(rec)},
+            **({NO_VERDICT: f"{_critic_runner.unread_said(r['unread'])}: a round reads it again"} if r.get("unread") else {})}
 
 
 def _held_by_its_review(plan: str, left: dict) -> dict:
@@ -954,7 +955,8 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
                        if (k := scratch.graph.get_task(TaskId(i))) is not None else p for i, p in parts.items()]
             return NodeCritique(
                 node, gate_passed=bool(r.get("gate_passed", True)),
-                semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
+                semantic_covered=None if r.get("semantic_covered") is None else _critic_runner.covered_where(not gaps, r.get("unread")),
+                unread=tuple(r.get("unread") or ()), semantic_findings=found,
                 criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=told,
                 goal_read=bool(undecided or told) or bool(root and r.get("goal_reading")),
                 parts_read=bool(parts), parts_obligations=tuple(read_of), **kept)

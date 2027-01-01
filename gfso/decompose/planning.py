@@ -450,6 +450,7 @@ def _review(e: Engine, rid, model: str, execution=None, ledger=None, pins: dict 
     rec = e.get_critique(TaskId(str(rid))) or {}
     # …the residue off the record: a split's round reads no goal, and what that reading left to contact stands there
     return _no_nulls({"by": model, **{k: c[k] for k in _REVIEW_KEYS}, "residue": rec.get("residue", c["residue"]),
+                      **({"unread": c["unread"]} if c["unread"] else {}),
                       **{k: rec.get(k) for k in _READING_KEYS},
                       **({PINS: pins} if pins else {}), **({BEYOND: beyond} if beyond else {})})
 
