@@ -30,7 +30,8 @@ from dataclasses import dataclass, field, replace
 
 from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
-from gfso.engine import Engine, unread
+from gfso.engine import DraftUnreviewed, Engine, unread
+from gfso.engine.authoring import WAITS
 from gfso.core.graph.model import root_of, signs_as
 from gfso.engine.validation import goal_top, is_auto_root, replan_refusal
 from gfso.core.protocol.accounting import NOT_RUN_RC
@@ -49,7 +50,7 @@ from gfso.inflight import staged
 from .loop import (apply_removals, decompose_spec, audit_fix, audit_fold, fold_merge, quoted, search, with_left_out,
                    say_progress, stat_line, enter_stage, tag_stage, COVERED, AUDIT_SCHEMA, shape, AGREE_PROMPT, AGREE_SCHEMA,
                    AUDIT_PROMPT, executor_line)
-from .build import authoring, build_graph_live, held_contract, land, quiesced
+from .build import authoring, build_graph_live, held_contract, land, quiesced, under
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
 from gfso.core.graph.projection import input_files
@@ -1817,15 +1818,19 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                                                                     given, executor, author, closed, contact, pins, cuts, goal)
         # …with what the authoring read of its criteria's clauses: the review asks that question again, of the same texts
         reading = {**got, "clauses_read": clauses} if (got := draft.get_critique(TaskId(str(rid)))) else got
+    go_on = plan or f"a request ({digest([request, spec])})"
     act, keep = authoring(engine, request, rid, assignee=assignee, max_iterations=max_iterations,
                           child_assignee=child_assignee, contract_fixed=held, closed=closed and given is not None, plan=plan,
-                          carried=carried)
+                          carried=carried, go_on=go_on)
     if go is not None:
         try:
             go(spec)
         except ValueError as no:
             keep(spec, str(no))         # …written, and paid for: refused, it is kept, its checks run again as it lands
             raise
+        if at := engine.waits_on_the_held(rid, go_on, [under(rid, str(c["id"])) for c in spec.get("subtasks") or ()]):
+            keep(spec, WAITS)
+            raise DraftUnreviewed(WAITS, "", str(rid), at)
     land(engine, rid, act,
          review if whole else      # …a plan file's go: its admission, or its file's review (`tools_llm._the_landings_readers`)
          _the_root_read_once(review or (lambda e, n, read=None: critique_review(e, TaskId(n), llm=llm, read=read)), reading, llm),

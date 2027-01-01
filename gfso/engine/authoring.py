@@ -24,6 +24,9 @@ from .admission import DRAFTING
 #: the record an authoring is kept under while its landing waits on its draft's review, its node appended
 KEPT = "kept:"
 
+#: why a go its checks did not stop is kept unlanded: an act held there before it waits on its review (`Engine.waits_on_the_held`)
+WAITS = "its checks passed, and an act held there before it waits on its review"
+
 #: how a move logged meanwhile reached a node (`Authorings.landing`), weakest first
 BELOW, MOVED, REISSUED = range(3)
 #: the nodes whose subtree this context writes: it reads its own subtree unheld — the go's answer read its own step
@@ -44,14 +47,15 @@ class Authorings:
         """Keep `node`'s authoring with the project — a restart loses none. One whose node is not in the graph has no
         clock of its own, so its answer is bounded by the deadline the node would have been given, from its first
         keeping: past it nothing lands (`kept`), and that is said (`lapsed`). `refused`: why its go was — a check that can
-        run on no work —, then its person's to land or write anew, never the sweep's (`Engine.lands_kept`). `act`: the
+        run on no work —, or that it waits on an act held there before it (`WAITS`), then its person's to land or write anew, never the sweep's (`Engine.lands_kept`). `act`: the
         held act its landing left (`Drafts.stamp`), what it `makes`."""
         was = self.kept_record(node)
         stands = was and was["request"] == request and not self._lapsed(node, was)
         until = project_now(self._graph) + timedelta(
             seconds=project_deadline_s(self._graph, build.get("assignee"), by))
         self._storage.store_critique(TaskId(f"{KEPT}{node}"), json.dumps(
-            {"spec": spec, "request": request, "build": build, "by": was["by"] if stands else by,
+            {"spec": spec, "request": request, "build": build,
+             "by": was["by"] if stands and was["build"].get("go_on") == build.get("go_on") else by,      # …another go is its giver's
              "until": was["until"] if stands else until.isoformat(), **({"refused": refused} if refused else {}),
              **({"act": list(act)} if act else {})},
             default=str))

@@ -716,6 +716,19 @@ names (`performed_by`): of the reader the door takes the review, and the rest on
 Whoever accepts the goal may take back a go another party gave on it (`auto_decompose(root_id=…, withdraw=true)`), and
 nothing else of that go is his. Read as data (`POST /api/run/next_steps`), a step of a go given on a plan file names that
 file, `plan`, as its page does (`GET /api/plan`, `path`): `C:\work\gfso\data\plans\b6eaaf4113f9.gfso`.
+Every step of a kept go names the plan file the go itself was given on, `go_plan`, `null` where it was given on a plain
+request. The two differ where a go is kept beside an act of its giver's held before it, its checks having stopped it or itself
+waiting on that act: `plan` is the file the held findings are of, `go_plan` the later go's. `over_held` says it in every shape,
+a held act given on a request or made by hand, whose step has no `plan`, included: true where the findings are of an earlier go
+of the same giver, or of his hand's act before it. That act's withdrawal, the kept go staying, is then the lift `withdraw_held`,
+and there is no `withdraw`: that lift is of the step's own go. On a node that stands the later go, landed, waits on what the
+held act's review left, and so does one given on a plan without some part of the held one; `awaits` says what of it is missing
+(`answers to N`, `the review again`, `review`); nothing missing, it reads `answered`, or `a new plan` where the go's checks
+stopped it. An act he makes by hand there after the kept go is what `land=true` makes: the step is then that act's own,
+`go_plan` `null`, `over_held` false, and its landing takes the go's place. An act of another party's held there is no part of a
+go's step: its findings stand in a step of their own, under whoever it is of (`performed_by`), and the go, which no `land=true`
+lands while that act is held, has one lift, `again`. An answer of a go, a landing or a withdrawal says under `ended` each act
+held there, or go kept there, that it took the place of or that went with it, and so to an agent, a line each.
 
 A node's statement is its own read (`get_task(task_id=…, section=spec)`), never the frontier's.
 

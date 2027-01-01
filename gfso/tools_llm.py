@@ -51,7 +51,7 @@ from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, aske
                                     finding_reasons, obliges, open_findings, undecided_count, undecided_key,
                                     undecided_line, undecided_named)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
-from gfso.engine.drafts import given_on
+from gfso.engine.drafts import given_on, named
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -541,8 +541,26 @@ def _a_turn_where_a_model_writes(fn):
     return _call
 
 
+def _saying_what_it_replaced(fn):
+    """`auto_decompose`'s answer with each act held on its node, or go kept there, that left in this call as
+    replaced, by what (`Drafts.keep`, `drafts.never_held`)."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def _call(*a, **kw):
+        at = sig.bind_partial(*a, **kw).arguments
+        drafts, node = at["engine"].drafts, str(at.get("root_id") or ROOT_ID)
+        was = len(drafts.ended(node))
+        out = fn(*a, **kw)
+        gone = [f"{named(r)}: {r['ended']}" for r in drafts.ended(node)[was:]
+                if r["ended"].startswith("replaced")]
+        return {**out, "ended": [*gone, *out.get("ended", ())]} if gone else out
+    return _call
+
+
 @_alone_on_its_subtree
 @_a_turn_where_a_model_writes
+@_saying_what_it_replaced
 def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                    assignee: Optional[str] = None, executor: Optional[str] = None,
                    depth: int = 1, model: Optional[str] = None, fast: bool = False,
@@ -614,7 +632,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     (`issuer.machine_answers`, remaking nothing of a plan handed in closed), elsewhere, or where it could not, by the
     person or agent whose it is: the authoring is kept, and once each is answered (`dispute_finding` with his reason)
     `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent,
-    whatever authoring the node keeps.
+    where the authoring the node keeps is older than it, or none is kept.
     `withdraw=true` takes back the act he holds on `root_id` — and the authoring kept for it —, nothing of it issued: its
     exit is on the record (`get_review` → `drafts_ended`) and the feed; a go held on a goal he accepts he may take back too,
     whoever gave it, the record saying whose it was; no one else's act lets go what a party holds."""
@@ -1016,6 +1034,8 @@ def _not_landed(engine: Engine, root_id: str, no: Exception, request: str = "", 
         return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, "error": _no_plan(no)}
     if isinstance(no, Unadmitted):
         return _handed_as_a_file(engine, request, no, model, executor)
+    if engine.waits_on_the_held(root_id):
+        return _waits_on_the_held(engine, root_id)
     if isinstance(no, Unread):          # …nobody's to answer: its review is read again — by whoever lands it
         again = f"`auto_decompose(root_id='{root_id}', land=true)` lands it with no new authoring"
         return {"root_id": root_id, "subtasks": [], "kept": True, "reason": str(no),
@@ -1110,6 +1130,8 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
                    f"A go of your own: `auto_decompose(root_id='{root_id}', plan=<the plan's file>)`" if signed_by_the_person() else
                    f"Yours meanwhile: `refine_plan(plan={build['plan']}, note=<what it must mend>)` writes a plan file for his go")))
         return {"refused": True, "error": why, "reason": why}
+    if engine.waits_on_the_held(root_id):
+        return _waits_on_the_held(engine, root_id)
     if refused:      # …its go was refused over its checks: they run again
         said = _checked_over_the_base(engine, spec, root_id)
     review, answer = _the_doors_review, _the_decomposers_answers(engine, root_id, build.get("assignee"))
@@ -1127,12 +1149,27 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
             **said, **_awaits_his_accept(engine, root_id)}
 
 
+def _waits_on_the_held(engine: Engine, node: str) -> dict:
+    """The answer of a go on `node`, kept, that waits on the act held there before it (`Engine.waits_on_the_held`), with both
+    lifts: nothing of either issued. What its own plan's review leaves open is named beside, answered once it is held itself."""
+    build = engine.authorings.kept_record(node)["build"]
+    own = holds_the_go(build["carried"]["plan"], engine.graph) if build.get("carried") else {}
+    with engine.drafts.at(at := engine.beside_the_kept(node)):
+        why = (f"the go kept on {node}, given on {build.get('go_on') or build.get('plan')}, waits: "
+               + _tools.the_held_before(engine, node) + f"; then `auto_decompose(root_id='{node}', land=true)` lands this one"
+               + (f", held then on what its own plan's review left open: {'; '.join(own)}" if own else ""))
+        out = _tools.held_for_its_review(engine, DraftUnreviewed(why, "", node, at))
+        return {**out, "open_findings": list(dict.fromkeys((*out["open_findings"], *own))), "root_id": node, "subtasks": []}
+
+
 def _lands_a_held_act(engine: Engine, node) -> bool:
     """Does `land` on `node` make an act held there as it was sent — no authoring kept there, or one held that the kept
-    authoring did not leave (`Authorings.makes`): its decomposer's act made since?"""
-    at = engine.drafts.held(node)
+    authoring did not leave (`Authorings.makes`): its decomposer's act made since — or one a go never held itself was kept
+    beside that is not the caller's to land, refused him there (`_the_held_act_lands`)?"""
+    at, beside = engine.drafts.held(node), engine.beside_the_kept(node)
     return (str(node) not in engine.authorings.kept
-            or at is not None and not engine.authorings.makes(node, engine.drafts.stamp(at)))
+            or at is not None and not engine.authorings.makes(node, engine.drafts.stamp(at))
+            or beside is not None and engine.graph.get_task(TaskId(str(node))) is not None and not engine.answers_for(engine.drafts.kept_as(beside)["party"], caller_id()))
 
 
 def _the_held_act_lands(engine: Engine, node: str) -> dict:
@@ -1158,7 +1195,10 @@ def _the_held_act_lands(engine: Engine, node: str) -> dict:
 def _the_held_act_withdrawn(engine: Engine, node: str) -> dict:
     """The caller's act held on `node` taken back by him (`Engine.withdraw_a_draft`)."""
     try:
-        return {"root_id": node, "withdrawn": engine.withdraw_a_draft(TaskId(node)), "issued": []}
+        was = engine.authorings.kept_record(node)
+        out = {"root_id": node, "withdrawn": engine.withdraw_a_draft(TaskId(node)), "issued": []}
+        return {**out, "ended": [f"the go its checks stopped went with it, given on the same plan, {was['build'].get('plan')}: to "
+                                 f"build it, give that go again"]} if was.get("refused") and not engine.authorings.kept_record(node) else out
     except ValueError as no:
         return {"refused": True, "error": str(no)}
 

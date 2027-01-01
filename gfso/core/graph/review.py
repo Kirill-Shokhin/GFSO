@@ -571,6 +571,9 @@ def carried_findings(before: dict, rec: dict, half: bool = False) -> None:
         rec["semantic_covered"] = False
 
 
+#: on a held act's review: a go on another plan takes its place, every finding of it answered (`Engine._keeps`)
+SETTLED = "settled"
+
 #: the record of what each act that landed over a review signed of it — a split's admission, a root's creation, a
 #: version — by the node, one entry per landing (`engine.admission.took_the_drafts_review`)
 SIGNED = "signed:"

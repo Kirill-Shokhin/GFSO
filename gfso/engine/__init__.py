@@ -34,7 +34,7 @@ from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair
 from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
-from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, is_undecided, posed, undecided_key,
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, SETTLED, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, is_undecided, posed, undecided_key,
                                     progress_baseline, unrefuted_by,
                                     finding_pool, pool_labels, pool_named, review_read)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
@@ -68,7 +68,7 @@ from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
 from .blind import DERIVE, LANDING_A_SPEC, delivered as _delivered, validated as _validated_nodes, repins, unshown
-from .drafts import EDGES, Drafts, is_of
+from .drafts import EDGES, Drafts, given_on, is_of, named, never_held, replaces
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
 from .workforce import Workforce
@@ -614,7 +614,7 @@ class Engine:
         if stands is not None and lands:    # …nothing a review reads: the act made over the held one is what is held now,
             # and it leaves once written (`_landing`)
             words = self._held_words(at, node, slot)
-            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items, words=words)
+            self._keeps(at, node, draft, by or party, party, over, items, words)
             (_SAID.get() or []).clear()
             lands_held(words)
             return stands
@@ -629,12 +629,14 @@ class Engine:
             pinned = self.drafts.pinned(node, slot) and self._held(node, at)
             if lost := self._undone_by(node, draft, (pinned or draft)[2]):
                 raise ValueError(self._undoes(node, at, lost))
+            if replaces(self._graph, self.drafts.kept_as(at), draft[0]):
+                self._keeps(at, node, draft, by or party, party, over, items, words)
             if held is not None or pinned:         # …the held act's now, minted with it (`_landed_held`)
                 lands_held(words)
                 (_SAID.get() or []).clear()
             # …what it signs of the review, kept in its record (`record_admission`, `review.signs`)
             return {"reviewed": key, "draft": at, **({"signs": signed} if any((signed := review_signs(rec)).values()) else {})}
-        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items, words=words)
+        self._keeps(at, node, draft, by or party, party, over, items, words)
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
         # …said as the frontier says a list (`listed`): the agents' door counts it, the read named lists it
         raise DraftUnreviewed((changed + " " if changed else plain("")) +
@@ -645,6 +647,16 @@ class Engine:
                 plain(f"its review could not be had ({rec.get('cause')})" if reads else
                       "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over,
                               changed=changed)
+
+    def _keeps(self, at: str, node, draft: tuple, by, party, over: str, items: list, words: list) -> None:
+        """`draft` held as `at` now (`Drafts.keep`), what it took the place of said. A go that had to wait on the act held there
+        (`waits_on_the_held`) is past its findings, each answered: they are not asked again over this one (`review.SETTLED`)."""
+        was, parts = self.drafts.kept_as(at), lambda args: {str(c[0]) for c in args[1]}
+        if draft[0] == SPLIT_DRAFT and replaces(self._graph, was, SPLIT_DRAFT) and (
+                self.drafts.pinned(node, SPLIT_DRAFT) or not parts(self._held(node, at)[1]) <= parts(draft[1])):
+            self._storage.store_critique(TaskId(draft_record_key(at)), json.dumps({**the_drafts_review(self._storage, at), SETTLED: True}))
+        if replaced := self.drafts.keep(at, node, draft, by, party, len(self._audit), said=over, changed=items, words=words):
+            self.emit_info("admission", f"{node}: replaced by {caller_id()}'s later go, nothing of it issued: {replaced}")
 
     @staticmethod
     def _not_his(kind: str, node, party, who) -> str:
@@ -703,13 +715,17 @@ class Engine:
     def _landed_held(self, lands: list, written: bool) -> None:
         """The acts `lands` registered, landed where `written`; in flight no longer either way. A split landed here
         supersedes the authoring kept on its node: that authoring's landing would write over the admission (its own act
-        lands through `build.land`, which ends it there)."""
+        lands through `build.land`, which ends it there) — a go never held itself leaves on the record (`drafts.never_held`)."""
+        beside = {}
         for at, *_ in lands if written else ():
             if (rec := self.drafts.kept_as(at)).get("kind") == SPLIT_DRAFT:
+                if self._another_go(kept := self.authorings.kept_record(rec["node"]), at):
+                    beside[at] = (gone := never_held(self._graph, at, kept),)
+                    self.emit_info("admission", f"{rec['node']}: replaced by the act landed there, nothing of it issued: {named(gone)}")
                 self.authorings.landed(rec["node"])
         for at, (by, said) in {x[0]: x[1:3] for x in lands}.items() if written else ():
             words = self.drafts.words(at) if said is None else said
-            self.drafts.landed(at, by)
+            self.drafts.landed(at, by, beside.get(at, ()))
             for w in words:
                 self.mint(**w)
         for *_, stamp in lands:
@@ -3742,7 +3758,10 @@ class Engine:
         if node is None:
             return args, {k: v for k, v in act.items() if k != "unmap"}, False
         pinned = self.drafts.pinned(node.id, SPLIT_DRAFT)
-        held = None if pinned else self._held(node.id, self._drafts_id(node))
+        # …the plan of a node not split yet states the whole split (`build_graph_live`): composed with one held there, it
+        # left that one's parts, and what it set; a refine changes the split, and composes as any act
+        whole = LANDING_A_SPEC.get() and not self._graph.get_active_children(node.id)
+        held = None if pinned or whole else self._held(node.id, self._drafts_id(node))
         was = self._split_value(node, held)
         value = made_over(self._graph, was, args, act)
         if held is None:        # …over the split that stands — or the held act's own landing — the act as it names itself
@@ -3883,8 +3902,8 @@ class Engine:
     def withdraw_a_draft(self, node_id) -> str:
         """The act the caller holds on `node_id` — his own, or his machine's (`answers_for`) —, or a go held on a goal he
         accepts (`takes_back`), taken back by him: nothing of it installed, its exit on the record and the feed, whose it
-        was said where it was not his, an authoring kept for it with it (§12.16 (ii): his own state, his own move). No one
-        else's act lets go what a party holds."""
+        was said where it was not his, an authoring kept for it with it (§12.16 (ii): his own state, his own move) — but a
+        later go's, kept since its checks refused it (`_another_go`). No one else's act lets go what a party holds."""
         me = caller_id()
         with self._splits:
             at = next((i for i in self.drafts.ids(node_id) if self.takes_back(i, me)), None)
@@ -3894,11 +3913,12 @@ class Engine:
                                  else f"no act is held on {node_id}")
             kind, party = (self.drafts.kept_as(at)[k] for k in ("kind", "party"))
             whose = "" if self.answers_for(party, me) else f", who accepts the goal: the go was {party}'s"
+            kept = self.authorings.kept_record(node_id)
+            by, another = kept.get("by"), self._another_go(kept, at)
             self.drafts.drop(at, f"withdrawn by {me}{whose}; nothing of it was issued" if whose else
                              "withdrawn by its author: nothing of it was issued", me)
-            by = self.authorings.kept_record(node_id).get("by")
-            # …the authoring that makes it again goes too
-            if kind != VERSION_DRAFT and by and (self.answers_for(by, me) or by == party):
+            # …the authoring that makes it again goes too: never a later go's on another plan
+            if kind != VERSION_DRAFT and by and not another and (self.answers_for(by, me) or by == party):
                 self.authorings.landed(node_id)
                 self.heard_back(node_id)        # …and with it the words and the acceptor its go recorded
         self.emit_info("admission", f"{node_id}: {kind} held as {at} withdrawn by {me}{whose}: nothing of it was issued")
@@ -3912,12 +3932,58 @@ class Engine:
         return rec if stale or is_of(rec, self.draft_key(node_id)) else {}
 
     def held_file(self, node_id) -> Optional[str]:
-        """The plan file the go held on `node_id` was given on — of an authoring kept there but refused over its checks, and
+        """The plan file the go held on `node_id` was given on — of an authoring kept there but refused, and
         so never held, the one the held act's review is of —, or None."""
         kept = self.authorings.kept_record(node_id)
         if kept.get("refused") and (at := self.drafts.held(node_id)) is not None:
             return the_drafts_review(self._storage, at).get("of")
         return kept.get("build", {}).get("plan")
+
+    def go_slot(self, node_id) -> Optional[str]:
+        """The act held on `node_id` in the slot a go on it is held in: the one a landing is at, or that poses a goal not
+        standing (`Drafts.pick`), else its decomposer's split — another party's act is none of this go's (§10.1)."""
+        t = self._graph.get_task(TaskId(str(node_id)))
+        at = self.drafts.pick(node_id) or t and self._drafts_id(t)
+        return at if at in self.drafts.ids(node_id) else None
+
+    def _another_go(self, kept: dict, at: str) -> bool:
+        """Was the go of the record `kept`, never held itself — its checks stopped it, or it waits —, given on another
+        plan or request than the act `at` (`Drafts.keep`: `go_on`)?"""
+        return bool(kept.get("refused")) and kept["build"].get("go_on") != self.drafts.kept_as(at).get("go_on")
+
+    def beside_the_kept(self, node_id) -> Optional[str]:
+        """The act the go kept on `node_id`, never held itself, was kept beside, held as it was then, or None."""
+        kept = self.authorings.kept_record(node_id)
+        at = (kept.get("act") or (None,))[0] if kept.get("refused") else None
+        return at if at in self.drafts.ids(node_id) and self.authorings.makes(node_id, self.drafts.stamp(at)) else None
+
+    def held_before(self, node_id) -> bool:
+        """Is the act read here (`Drafts.held`) that one, an earlier go's of its giver or one he made by hand before it — not the
+        same go's?"""
+        at = self.beside_the_kept(node_id)
+        return at is not None and at == self.drafts.held(node_id) and self._another_go(self.authorings.kept_record(node_id), at)
+
+    def made_since(self, node_id) -> Optional[str]:
+        """The act its giver answers for, held on `node_id` but not as it was when the go kept there, never held itself,
+        was kept: made after that go, it is what `land` makes, and the go ends by it (`_landed_held`)."""
+        kept = self.authorings.kept_record(node_id)
+        return next((at for at in self.drafts.ids(node_id) if self.answers_for(self.drafts.kept_as(at)["party"], kept["by"])),
+                    None) if kept.get("refused") and self.beside_the_kept(node_id) is None else None
+
+    def waits_on_the_held(self, node_id, go_on: Optional[str] = None, parts=()) -> Optional[str]:
+        """The act on the standing `node_id` a go there waits on first, its review unread or a finding of it unanswered, or
+        None: the one the go kept there was kept beside; or, a go being given on `go_on`, the one in its slot, another
+        go's or a hand's, that holds a part its plan, of `parts`, does not — of one it holds whole the bar itself says what
+        stands (§11.5)."""
+        tid = TaskId(str(node_id))
+        at = self.beside_the_kept(node_id) if go_on is None else self.go_slot(node_id)
+        if at is None or self._graph.get_task(tid) is None:
+            return None
+        with self.drafts.at(at), given_on(None):            # …the held act's own review, whatever plan is landing
+            if go_on is not None and (self.drafts.kept_as(at).get("go_on") == go_on or self._graph.get_active_children(tid)
+                                      or {str(c[0]) for c in self.draft(tid)[1][1]} <= set(parts)):
+                return None
+            return at if self.open_l2_findings(tid) != [] else None
 
     def asks_the_person(self, node_id) -> None:
         """The draft kept on `node_id` is one its machine could not answer: the question is its person's (`answers_for`)."""

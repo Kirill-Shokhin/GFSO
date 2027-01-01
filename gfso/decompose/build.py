@@ -13,6 +13,7 @@ from typing import Optional
 from gfso.derivations import deriving_at
 from gfso.engine import AdmissionRefused, DraftUnreviewed, Engine
 from gfso.engine.blind import LANDING_A_SPEC
+from gfso.engine.drafts import made_by
 from gfso.engine.validation import Unread
 from gfso.engine.authoring import MOVED, REISSUED
 from gfso.engine.undecided import amid
@@ -140,16 +141,23 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
             repaired, spec = repaired or said is not spec, said
 
 
-def authoring(engine: Engine, request: str, root_id, plan: Optional[str] = None, carried: Optional[dict] = None, **build):
+def authoring(engine: Engine, request: str, root_id, plan: Optional[str] = None, carried: Optional[dict] = None,
+              go_on: Optional[str] = None, **build):
     """(`act`, `keep`) of an authoring's landing (`land`): `build_graph_live` of its spec, and the authoring kept for
-    its landing to be made again (`Authorings.kept`), with the held act its landing is at, where one is (`Drafts.pick`),
-    and the plan file its go was given on (`plan`), with what that go carried (`carried`, `tools_llm._the_landings_readers`)."""
+    its landing to be made again (`Authorings.kept`), with the act held there, where one is (`Engine.go_slot`): the one its
+    landing is at, or the one its checks refused it beside; and the plan file its go was given on (`plan`), with what that go
+    carried (`carried`, `tools_llm._the_landings_readers`). `go_on`: what tells that go from another (`drafts.made_by`)."""
     def keep(spec, refused=""):
-        """The authoring kept, and the act it left held."""
-        at = engine.drafts.pick(root_id)
-        given = {k: v for k, v in (("plan", plan), ("carried", carried)) if v}
+        """The authoring kept, and the act held beside it."""
+        at = engine.go_slot(root_id)
+        given = {k: v for k, v in (("plan", plan), ("carried", carried), ("go_on", go_on)) if v}
         engine.authorings.keep(root_id, spec, request, {**build, **given}, caller_id(), refused, at and engine.drafts.stamp(at))
-    return lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build), keep
+    return made_by(go_on)(lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build)), keep
+
+
+def under(root_id, cid: str) -> str:
+    """A spec's id in the live graph's id space."""
+    return cid if cid.startswith(f"{root_id}.") else f"{root_id}.{cid}"
 
 
 def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iterations):
@@ -522,7 +530,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
         if cid in existing_kids:   # a HAND-built child carries a bare id — a rebuild must be a REVISION
             return cid             # of that node, never a namespaced duplicate (observed live: refine over
                                    # a manual graph doubled the subtree, C1..C9 + root.C1..C9)
-        return cid if cid.startswith(f"{root_id}.") else f"{root_id}.{cid}"
+        return under(root_id, cid)
 
     C = _whose_the_children_are(engine, d, rid, root_actor, C, named)
     children, mappings, risks, deps, dropped = _children_from_spec(engine, d, ns, existing_kids, C, max_iterations)

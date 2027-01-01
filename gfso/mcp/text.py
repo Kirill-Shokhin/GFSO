@@ -727,13 +727,15 @@ def work(verb: str, out: dict, args: dict, me=None) -> Answer:
     failed = out.get("failed_criteria") or []
     open_n = out.get("open_count", len(out.get("open_findings") or ()))
     parts = out.get("subtasks") if isinstance(out, dict) else out
-    a = Answer("work", failed=len(failed), say=0).line(
+    a = Answer("work", failed=len(failed), say=0, consequence=len(out.get("ended") or ())).line(
         ("outcome", out.get("landed") and f"landed {out['landed']}" or (out.get("inflight") or out.get("running"))
          and "running" or "accepted"),
         ("verdict", out.get("verdict")), ("failed", failed and f"failed: {value(failed)}"),
         ("review", ("review clean" if not open_n else f"review: open {open_n}")
          if "open_findings" in out or "open_count" in out else None),
         ("parts", parts and f"parts {len(parts)}"))
+    for c in out.get("ended") or ():
+        a.line(("consequence", c))
     if out.get("draft") and not open_n and verb == "review_decomposition":   # …the caller's own act, answered: it lands
         a.line(("advance", f"advance: {advance(args.get('task_id'), 'answered')}"))
         a.units.update(consequence=1, text=len(str(args.get("task_id"))))

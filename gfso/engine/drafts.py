@@ -88,10 +88,53 @@ def on() -> Optional[str]:
     return _ON.get()
 
 
+#: what the go whose authoring lands here was given on (`made_by`): its plan file, or its request with the plan written of it
+_GO: contextvars.ContextVar = contextvars.ContextVar("gfso_go_on", default=None)
+
+
+@contextlib.contextmanager
+def made_by(go_on: Optional[str]):
+    """Every act held here is of the go given on `go_on`."""
+    token = _GO.set(go_on)
+    try:
+        yield
+    finally:
+        _GO.reset(token)
+
+
 def is_of(rec: dict, key: Optional[str]) -> bool:
     """Does the review `rec` read the draft that leaves `key` — and, where a plan file's landing asks (`given_on`), as
     that plan's: two plans may leave one split, each with what its own review found (§11.5)?"""
     return rec.get("draft_key") == key and _ON.get() in (None, rec.get("of"))
+
+
+def named(rec: dict) -> str:
+    """The held act `rec` as its person knows it: its parts, and what its go was given on."""
+    args, act = _read(rec["args"]), _read(rec["act"])
+    kids = args[1] if rec["kind"] == SPLIT_DRAFT else (act.get("split") or {}).get("children") or ()
+    return rec["kind"] + (f" into {', '.join(str(c[0]) for c in kids)}" if kids else "") + (
+        f", his go on {rec['go_on']}" if rec.get("go_on") else ", made by hand")
+
+
+def replaces(graph: Graph, was: dict, kind: str) -> bool:
+    """Does the go landing here (`made_by`) take the place of the held act `was`: another go's, or one made by hand, on a
+    node not split yet — its plan states the whole split, where a refine changes the one that stands?"""
+    return bool(_GO.get() and was and was["kind"] == kind and was.get("go_on") != _GO.get()
+                and not graph.get_active_children(TaskId(was["node"])))
+
+
+def _exit(graph: Graph, rec: dict, draft: str, why: str, by=None) -> dict:
+    """The record `rec`, held as `draft`, as it left: `why` and by whom (the caller, where none is named)."""
+    return {**rec, "draft": draft, "ended": why, "ended_by": str(by or caller_id()), "ended_at": project_now(graph).isoformat()}
+
+
+def never_held(graph: Graph, at: str, kept: dict) -> dict:
+    """The exit of the go of the authoring `kept` (`Authorings.keep`), never held itself, whose place the act `at` landed takes."""
+    node, by = at.split("#")[0], kept["by"]
+    parts = tuple((str(p["id"]),) for p in kept["spec"].get("subtasks") or ())
+    return _exit(graph, {"kind": SPLIT_DRAFT, "node": node, "by": by, "party": by, "go_on": kept["build"].get("go_on"),
+                         "args": _written((node, parts, {})), "act": _written({})}, at,
+                 "replaced by the act landed on its node: nothing of it was issued")
 
 
 #: which keeping of this process one is — two within one tick of a Windows clock are two
@@ -134,14 +177,19 @@ class Drafts:
         return at if at is not None and at.startswith(self.id(node, kind, "")) else None
 
     def keep(self, at: str, node, draft: tuple, by, party, log_at: Optional[int] = None, said: str = "",
-             changed: list = (), words: Optional[list] = None) -> None:
+             changed: list = (), words: Optional[list] = None) -> str:
         """Keep `draft` on `node` as `at`, the act of `by` in the name of `party`, whose it is to answer, written at the log's
         place `log_at` (None: where it was first) — `said`, all it holds and what it changed of the act held there
         before it, `changed` those changes item by item (`Engine._over`); `words`, what the person said with it — each
         {over, id, act, said}, minted where it lands (`Engine._landed_held`), said by no one where it is withdrawn —, as
         they stood where None. A root not in the graph has no clock, so it is bounded as a kept authoring is, from its
-        first keeping (`Authorings.keep`)."""
+        first keeping (`Authorings.keep`). Returns the act it takes the place of (`replaces`), or "": that one's exit is kept with it
+        (`took`), on the record once this one leaves it (`drop`)."""
         was = self._all().get(at, {})
+        took, replaced = was.get("took") or [], replaces(self._graph, was, draft[0])
+        if replaced:
+            took = [*took, _exit(self._graph, {k: v for k, v in was.items() if k != "took"}, at,
+                                f"replaced by its author's go on {_GO.get()}: nothing of it was issued")]
         stands = was.get("kind") == draft[0] and not self._past(was)
         until = project_now(self._graph) + timedelta(seconds=project_deadline_s(
             self._graph, draft[1][2] if draft[0] == ROOT_DRAFT else None, by))
@@ -149,10 +197,12 @@ class Drafts:
         self._storage.store_critique(TaskId(f"{HELD}{at}"), json.dumps(
             {"kind": draft[0], "args": _written(tuple(draft[1])), "act": _written(dict(draft[2])), "by": str(by),
              "node": str(node), "party": str(party), "at": f"{time.time_ns()}-{next(_NTH):09d}",
-             "log_at": was.get("log_at", 0) if log_at is None else log_at,
+             "log_at": was.get("log_at", 0) if log_at is None else log_at, **({"go_on": go_on} if (go_on := _GO.get()) else {}),
+             **({"took": took} if took else {}),
              **({"composed": said} if said else {}), **({"changed": list(changed)} if changed else {}),
              **({"words": list(kept)} if (kept := was.get("words") if words is None else words) else {}),
              **({"until": was["until"] if stands else until.isoformat()} if draft[0] == ROOT_DRAFT else {})}))
+        return named(was) if replaced else ""
 
     def _all(self) -> dict:
         # …none in a draft engine: it reads the project's records through, and a draft lands nothing
@@ -189,14 +239,13 @@ class Drafts:
         """What is stored of the act held on `node` (`held`), or {}."""
         return self._all().get(self.held(node), {})
 
-    def drop(self, draft: Optional[str], why: str, by=None) -> None:
-        """The draft `draft` is kept no longer — its record appended to its slot's exits (`ended`), with `why` and by whom
-        (the caller, where none is named)."""
+    def drop(self, draft: Optional[str], why: str, by=None, beside: tuple = ()) -> None:
+        """The draft `draft` is kept no longer — its record appended to its slot's exits (`ended`, `_exit`), after those of the
+        acts it took the place of (`keep`), and of what was kept `beside` it (`never_held`)."""
         if draft is not None and (raw := self._storage.get_critique(TaskId(f"{HELD}{draft}"))):
-            was = json.loads(self._storage.get_critique(TaskId(f"{ENDED}{draft}")) or "[]")
-            self._storage.store_critique(TaskId(f"{ENDED}{draft}"), json.dumps([*was, {
-                **json.loads(raw), "draft": draft, "ended": why, "ended_by": str(by or caller_id()),
-                "ended_at": project_now(self._graph).isoformat()}]))
+            was, rec = json.loads(self._storage.get_critique(TaskId(f"{ENDED}{draft}")) or "[]"), json.loads(raw)
+            self._storage.store_critique(TaskId(f"{ENDED}{draft}"), json.dumps(
+                [*was, *rec.pop("took", ()), *beside, _exit(self._graph, rec, draft, why, by)]))
             self._storage.store_critique(TaskId(f"{HELD}{draft}"), "")
             # …and its review leaves with it but the answers it carried: the slot's next act is another act, and seeded
             # with the whole record it took a withdrawn act's reading as its own prior
@@ -214,7 +263,7 @@ class Drafts:
     def _past(self, rec: dict) -> bool:
         return "until" in rec and project_now(self._graph) >= datetime.fromisoformat(rec["until"])
 
-    def landed(self, at: str, by) -> None:
+    def landed(self, at: str, by, beside: tuple = ()) -> None:
         """THE EXIT OF A HELD ACT THAT LANDED, one for every kind: the act `at` holds is written — the write of the act made
         over it, or of it as posed, succeeded (`Engine._landing`) —, its review the node's own now (a split's, its
         admission's: `admission._the_review_after`; a goal's edges read with the goal, none apart), and it leaves on the
@@ -223,7 +272,7 @@ class Drafts:
             rec = json.loads(raw)
             if rec["kind"] != SPLIT_DRAFT and _read(rec["args"])[0] != "DEPS":
                 took_the_drafts_review(self._storage, rec["node"], at)
-            self.drop(at, "landed: the act that states it is written", by)
+            self.drop(at, "landed: the act that states it is written", by, beside)
 
     def _live(self, at: str, rec: dict) -> bool:
         """May the draft still be answered? One past its bound, or whose node no longer takes it — made by another act, a

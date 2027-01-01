@@ -41,7 +41,7 @@ from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (DEMANDED, DOCUMENTS_NAMED, HALF_READ, REPLACED, SET_ASIDE, SPLIT, carried_disputes, carried_findings, digest, digested, draft_record_key, finding_keys,
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
-                                    undecided_key, undecided_line, undecided_text, witness_pool)
+                                    undecided_key, undecided_line, undecided_text, witness_pool, SETTLED)
 from gfso.core.graph.review import EITHER, FURTHER, NO_ANSWER, STILL_ADMITTED, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, pieces_of, said as _said, untold as _untold
 from gfso.core.protocol.invariants import as_demanded
 from gfso.core.protocol.procedure import EXACT_READ, OUTPUT_READ
@@ -609,7 +609,7 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
                         draft[0] == VERSION_DRAFT or contract is not None and reads_less(node.spec, contract)) else
                     critique_node if draft[0] == SPLIT_DRAFT else read_with_its_split() if draft[2].get("split") else
                     _root_reading)
-    was = the_drafts_review(engine._storage, at)
+    was, ended = _without_the_answered(the_drafts_review(engine._storage, at))
     of = on() or was.get("of")
 
     def had(scratch, *a) -> NodeCritique:
@@ -619,7 +619,7 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
             if was and of != was.get("of"):
                 before, got = _over_another_plans(scratch.get_critique(node_id) or {}, got, bool(was.get("of")) and draft[0] == ROOT_DRAFT)
                 scratch._storage.store_critique(node_id, json.dumps(before))
-            return got
+            return dataclasses.replace(got, ended=got.ended + ended) if ended else got
         except Exception as e:                  # noqa: BLE001 — the checker's failure is the review's, never the act's
             log.warning("the review of %s could not be had", node_id, exc_info=True)
             return NodeCritique(str(node_id), gate_passed=True, semantic_findings=f"{type(e).__name__}: {e}")
@@ -669,6 +669,21 @@ def _over_another_plans(before: dict, got: NodeCritique, whole: bool) -> tuple[d
                   if read(g) and finding_key(g) not in named)
     return ({**before, **({} if PLAN in got.unread else {"criteria_verdicts": [], "conflicts": []}),
              **({} if PARTS in got.unread else {"parts_obligations": []})}, dataclasses.replace(got, ended=got.ended + ended))
+
+
+def _without_the_answered(was: dict) -> tuple[dict, tuple]:
+    """(the review `was` of a held act, what of it ended): of one that left for another plan's go, which waited until each
+    finding of it was answered (`review.SETTLED`), the answered obligations end with it, listed — carried over the new plan, whose
+    parts are others, one would be asked of him again. Any other review as it is."""
+    if not was.get(SETTLED):
+        return was, ()
+    answered = lambda g: undecided_key(g) in (was.get("disputes") or {})
+    left = lambda reading: {**reading, "open": [g for g in reading.get("open") or () if not answered(g)]}
+    rec = {**{k: v for k, v in was.items() if k != SETTLED}, "goal_reading": left(_goal_reading_in(was)),
+           "parts_obligations": [left(p) for p in _parts_in(was)]}
+    _flat(rec)
+    return rec, tuple({**g, "why": "answered, and its plan gave place to another's go"}
+                      for g in was.get("undecided_obligations") or () if answered(g))
 
 
 def not_had(engine, node_id: TaskId, cause: str) -> NodeCritique:
