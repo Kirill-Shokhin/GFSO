@@ -68,6 +68,32 @@ def _read(x):
 _AT: contextvars.ContextVar = contextvars.ContextVar("gfso_draft_at", default=None)
 
 
+#: the plan file the landing under way is of (`given_on`), one the system's planner wrote: its review is its own
+_ON: contextvars.ContextVar = contextvars.ContextVar("gfso_given_on", default=None)
+
+
+@contextlib.contextmanager
+def given_on(plan: Optional[str]):
+    """Every landing here is of the plan file `plan`, which carries its review: another plan's is none of it (`is_of`),
+    and a review taken here is recorded as of it (`of`, `critic.runner.review_draft`)."""
+    token = _ON.set(plan)
+    try:
+        yield
+    finally:
+        _ON.reset(token)
+
+
+def on() -> Optional[str]:
+    """The plan file the landing under way is of (`given_on`), or None."""
+    return _ON.get()
+
+
+def is_of(rec: dict, key: Optional[str]) -> bool:
+    """Does the review `rec` read the draft that leaves `key` — and, where a plan file's landing asks (`given_on`), as
+    that plan's: two plans may leave one split, each with what its own review found (§11.5)?"""
+    return rec.get("draft_key") == key and _ON.get() in (None, rec.get("of"))
+
+
 #: which keeping of this process one is — two within one tick of a Windows clock are two
 _NTH = itertools.count()
 
@@ -176,7 +202,8 @@ class Drafts:
             # with the whole record it took a withdrawn act's reading as its own prior
             if rec := json.loads(self._storage.get_critique(TaskId(draft_record_key(draft))) or "null"):
                 answers = {k: rec[k] for k in ("disputes", "claims") if rec.get(k)}
-                self._storage.store_critique(TaskId(draft_record_key(draft)), json.dumps(answers) if answers else "")
+                self._storage.store_critique(TaskId(draft_record_key(draft)), json.dumps(
+                    {**answers, **({"of": rec["of"]} if rec.get("of") else {})}) if answers else "")
         self._mem.pop(draft, None)
 
     def stamp(self, at: str) -> tuple:

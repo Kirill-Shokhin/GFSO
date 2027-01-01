@@ -67,7 +67,7 @@ from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
 from .blind import DERIVE, LANDING_A_SPEC, delivered as _delivered, validated as _validated_nodes, repins, unshown
-from .drafts import EDGES, Drafts
+from .drafts import EDGES, Drafts, is_of
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
 from .workforce import Workforce
@@ -622,7 +622,7 @@ class Engine:
                 made := self.get_critique(node) or {}).get("posed_with") == key:    # …read with its root's creation, and answered
             rec = {**{k: v for k, v in made.items() if k != "posed_with"}, "draft_key": key, "at_creation": False}
             self._storage.store_critique(TaskId(draft_record_key(at)), json.dumps(rec))
-        left = open_findings(rec) if rec.get("draft_key") == key else None
+        left = open_findings(rec) if (reads := is_of(rec, key)) else None
         words = self._held_words(at, node, slot)
         if left == []:          # …installed now: never undoing unsaid what was installed after it was held
             pinned = self.drafts.pinned(node, slot) and self._held(node, at)
@@ -641,7 +641,7 @@ class Engine:
             f"it, every finding answered (§11.5, §12.16), and " + (
                 plain("its review left open: ") + listed("; ".join(asked_again(rec, left).get(k, k) for k in left),
                                                          left, f"get_review(task_id={node})") if left else
-                plain(f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
+                plain(f"its review could not be had ({rec.get('cause')})" if reads else
                       "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over,
                               changed=changed)
 
@@ -866,7 +866,7 @@ class Engine:
         if not theirs or CALLER.get() is None:
             return None
         at, rec = theirs[0]
-        file = self.authorings.kept_record(rec["node"]).get("build", {}).get("plan")
+        file = self.held_file(rec["node"])
         writes = f"`refine_plan(plan={file}, note=<what it must mend>)`" if file else "`plan(request=<the goal>)`"
         return (f"the goal on {rec['node']} is {rec['party']}'s: his go{f' on the plan {file}' if file else ''} is held for its "
                 f"review and stands as it was; no other party's go takes its place"
@@ -3901,7 +3901,15 @@ class Engine:
         read before the draft changed —, else {}."""
         at = self.drafts.held(node_id)
         rec = the_drafts_review(self._storage, at) if at is not None else {}
-        return rec if stale or rec.get("draft_key") == self.draft_key(node_id) else {}
+        return rec if stale or is_of(rec, self.draft_key(node_id)) else {}
+
+    def held_file(self, node_id) -> Optional[str]:
+        """The plan file the go held on `node_id` was given on — of an authoring kept there but refused over its checks, and
+        so never held, the one the held act's review is of —, or None."""
+        kept = self.authorings.kept_record(node_id)
+        if kept.get("refused") and (at := self.drafts.held(node_id)) is not None:
+            return the_drafts_review(self._storage, at).get("of")
+        return kept.get("build", {}).get("plan")
 
     def asks_the_person(self, node_id) -> None:
         """The draft kept on `node_id` is one its machine could not answer: the question is its person's (`answers_for`)."""

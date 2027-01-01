@@ -1783,7 +1783,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                    executor: str = "", author: str | None = None, closed: bool = False,
                    contact: str = "", pins: "PinsOnTheBase | None" = None, review=None,
                    answer=None, go=None, whole: bool = False, cuts: "Cuts | None" = None,
-                   goal: "GoalCuts | None" = None, plan: str | None = None) -> DecomposeResult:
+                   goal: "GoalCuts | None" = None, plan: str | None = None,
+                   carried: dict | None = None) -> DecomposeResult:
     """Agent-facing: run the init search↔fold on `request`, build the result INTO a LIVE engine THROUGH
     the FSM (signals) under `root_id`, verify + repair until `list_holes` is clean (or return the
     residue honestly) — then apply `depth−1` refine operations over the BUILT graph (each verified;
@@ -1804,7 +1805,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     checks over the base before it lands — raising refuses the go. `whole`: `review` is the landing's whole reading, no
     reading of its root taken — his go's admission of a plan its issuer gave whole, or the review its file carries.
     `cuts` — told what the repairs took out of the parts' descriptions; `goal`, the record of the goal's criteria a plan file
-    carries (`GoalCuts`); `plan`, the path of that file, kept with a landing that is held. A plan whose kept criterion
+    carries (`GoalCuts`); `plan`, the path of that file, and `carried`, what the go on
+    it carried, kept with a landing that is held or refused. A plan whose kept criterion
     no admission takes is not built: `Unadmitted` carries it whole."""
     t0 = time.time()
     llm = llm or _default_llm(model)
@@ -1816,7 +1818,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
         # …with what the authoring read of its criteria's clauses: the review asks that question again, of the same texts
         reading = {**got, "clauses_read": clauses} if (got := draft.get_critique(TaskId(str(rid)))) else got
     act, keep = authoring(engine, request, rid, assignee=assignee, max_iterations=max_iterations,
-                          child_assignee=child_assignee, contract_fixed=held, closed=closed and given is not None, plan=plan)
+                          child_assignee=child_assignee, contract_fixed=held, closed=closed and given is not None, plan=plan,
+                          carried=carried)
     if go is not None:
         try:
             go(spec)

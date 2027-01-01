@@ -3864,7 +3864,7 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
             working.append(_under_way(node, t, "has its plan written and kept"))
             continue
         by = rec["by"] if t is None or rec["build"].get("closed") else persons_over(t.assignee)
-        bound, file = t.deadline if t is not None else datetime.fromisoformat(rec["until"]), rec["build"].get("plan")
+        bound, file = t.deadline if t is not None else datetime.fromisoformat(rec["until"]), engine.held_file(node)
         with engine.drafts.read(node, True):
             steps.append(_held_step(engine, node, by, me, said("KEPT", id=node), "LANDS_KEPT", bound,
                                     rec.get("refused", ""), assignee=rec["build"].get("assignee"), name=rec["request"][:80],

@@ -50,7 +50,8 @@ from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskI
 from gfso.executions import turns_execution
 from gfso.past import start_of
 from gfso.engine import Engine
-from gfso.engine.admission import DRAFTING, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
+from gfso.engine.admission import DRAFTING, ROOT_DRAFT, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
+from gfso.engine.drafts import on
 from gfso.engine.validation import _EXEC_GATING_CHECKS
 from gfso.adapters.llm.stats import calls_of, fan, readings, refused_by_limit, tag_stage, what_cut, what_stopped
 from gfso.inflight import staged
@@ -598,7 +599,9 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     as it stands. A split is read by `critique_node`, a root as posed (`_root_reading`), with the split it is posed with
     (`read_with_its_split`) — what that split leaves then on its record, for its admission; `read`: a reading made elsewhere
     and taken as this one (a plan file's review). A review that could not be had — the checker refused, raised or
-    unreadable — is recorded so, with its cause, its runs over the same draft counted (`no_verdict_runs`)."""
+    unreadable — is recorded so, with its cause, its runs over the same draft counted (`no_verdict_runs`). `of`: the plan
+    file whose landing took it (`drafts.given_on`), or the one the act's earlier review is of; over another plan's, that
+    one's findings and answers stand as `_over_another_plans` says."""
     draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.held(node_id)
     node, contract = engine.graph.get_task(node_id), draft[2].get("contract")
     split = node is not None and bool(engine.graph.get_active_children(node_id))
@@ -607,11 +610,16 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
                     critique_node if draft[0] == SPLIT_DRAFT else read_with_its_split() if draft[2].get("split") else
                     _root_reading)
     was = the_drafts_review(engine._storage, at)
+    of = on() or was.get("of")
 
-    def had(*a) -> NodeCritique:
+    def had(scratch, *a) -> NodeCritique:
         """The reading, or that it could not be had."""
         try:
-            return read(*a)
+            got = read(scratch, *a)
+            if was and of != was.get("of"):
+                before, got = _over_another_plans(scratch.get_critique(node_id) or {}, got, bool(was.get("of")) and draft[0] == ROOT_DRAFT)
+                scratch._storage.store_critique(node_id, json.dumps(before))
+            return got
         except Exception as e:                  # noqa: BLE001 — the checker's failure is the review's, never the act's
             log.warning("the review of %s could not be had", node_id, exc_info=True)
             return NodeCritique(str(node_id), gate_passed=True, semantic_findings=f"{type(e).__name__}: {e}")
@@ -627,8 +635,40 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     runs = (was.get("no_verdict_runs", 0) if was.get("draft_key") == key else 0) + (not rec.get("measured") and not limited)
     engine._storage.store_critique(TaskId(draft_record_key(at)), json.dumps(
         {**rec, "draft_key": key, "no_verdict_runs": runs, "at_creation": draft[0] != SPLIT_DRAFT and not split,
-         **({"posed_with": posed} if posed else {})}))
+         **({"of": of} if of else {}), **({"posed_with": posed} if posed else {})}))
     return critique
+
+
+#: why a finding of a held go's plan ends at its giver's next go
+ANOTHER_PLAN = "the go is given on another plan now, whose own review does not find it"
+
+
+def _over_another_plans(before: dict, got: NodeCritique, whole: bool) -> tuple[dict, NodeCritique]:
+    """(`before`, `got`) where `got` is the review of the plan file a go is now given on and `before` that of the act held till
+    then. A root's creation on one file is replaced `whole` by its creation on another: what was found in the other plan is
+    no finding of this one where this one's review read the same — the plan, the parts, the goal —, and each such obligation
+    is listed `ended`; what it did not read stands. Else — a split, which may hold acts of his beside the plan; an act no
+    plan file gave — every finding stands by its text, as over any change.
+    An answer stands on its text as over any change too (`carried_disputes`) — but a criterion's finding is named by the
+    criterion alone, so an answer to what the other review said of it answers this one only where it says the same."""
+    if got.semantic_covered is None and not got.unread:
+        return before, got
+    said = lambda vs: {v.get("criterion"): v.get("why") for v in vs or () if v.get("verdict") != CriticVerdict.SUFFICIENT}
+    was, now, disputes = said(before.get("criteria_verdicts")), said(got.criteria_verdicts), before.get("disputes") or {}
+    other = {k: d for k, d in disputes.items() if k in now and was.get(k) != now[k]}
+    before = {**before, "disputes": {k: d for k, d in disputes.items() if k not in other},
+              "answers_lapsed": {**(before.get("answers_lapsed") or {}), **{k: {
+                  "kind": d.get("kind"), "by": d.get("by"), "answered": d.get("ts"),
+                  "moved": ["the go is given on another plan, whose review says another thing of it"]} for k, d in other.items()}}}
+    if not whole:
+        return before, got
+    goal_read = GOAL not in got.unread and (got.goal_whole is not None or any("part" not in g for g in got.undecided_obligations))
+    read = lambda g: PARTS not in got.unread if g.get("part") else goal_read
+    named = {finding_key(g) for g in got.undecided_obligations}
+    ended = tuple({**g, "why": ANOTHER_PLAN} for g in before.get("undecided_obligations") or ()
+                  if read(g) and finding_key(g) not in named)
+    return ({**before, **({} if PLAN in got.unread else {"criteria_verdicts": [], "conflicts": []}),
+             **({} if PARTS in got.unread else {"parts_obligations": []})}, dataclasses.replace(got, ended=got.ended + ended))
 
 
 def not_had(engine, node_id: TaskId, cause: str) -> NodeCritique:

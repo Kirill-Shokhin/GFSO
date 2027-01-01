@@ -51,6 +51,7 @@ from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, aske
                                     finding_reasons, obliges, open_findings, undecided_count, undecided_key,
                                     undecided_line, undecided_named)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
+from gfso.engine.drafts import given_on
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -628,9 +629,9 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     systems = (planners := by_the_planner(plan, spec)) or open_plan     # …the goal's holder by default (`_the_goals_holder`)
     request, spec = (_the_go(engine, plan, request, spec, root_id, open_plan) if plan is not None
                      else (request, spec))
-    review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
-                                                        assignee, not reviewed(plan) if plan is not None
-                                                        else spec is not None and not open_plan)
+    review, answer, held, whole, carried = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
+                                                                 assignee, not reviewed(plan) if plan is not None
+                                                                 else spec is not None and not open_plan)
     if held:
         return held
     given, model, pinned = request, model or engine.planner_model(), {}
@@ -648,7 +649,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     try:        # …the acceptor recorded inside: whatever ends the go short, `heard_back` lets it go with the words
         assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
                                                             _split_author(engine, root_id, spec, author), issuer, planners, spec, systems)
-        res = decompose_into(engine, request, root_id=root_id, assignee=assignee or caller_id(),
+        res = given_on(_the_planners_file(plan))(decompose_into)(
+                             engine, request, root_id=root_id, assignee=assignee or caller_id(),
                              child_assignee=executor, llm=planner,
                              depth=depth, model=model, fast=fast, progress=_cb,
                              # A term of the CONTRACT, chosen per decomposition: how many
@@ -662,7 +664,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              go=lambda s: (pinned.update(checks_over_the_base(engine, s, root_id, planner if systems else None)),
                                            _replaces_the_held(engine, root_id, plan)),
                              pins=None if spec is not None else _decompose.PinsOnTheBase(turns_execution(engine)), goal=_the_goals_record(plan, spec),
-                             plan=_the_kept_file(plan))
+                             plan=_the_kept_file(plan), carried=carried)
     except (NoPlan, Unadmitted, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
         return _not_landed(engine, root_id, no, request, model, executor or assignee)
     finally:
@@ -848,8 +850,9 @@ def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_
 
 def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: str, dispute: str,
                           assignee=None, given: bool = False) -> tuple:
-    """(review, answer, the go refused, whether the review is the landing's whole reading) of the draft an authoring lands
-    (`build.land`). A plan its issuer hands in whole — a plan file the system's planner did not write, or a `spec` given
+    """(review, answer, the go refused, whether the review is the landing's whole reading, what the go carried:
+    `_the_files_review`'s own arguments, by which a go kept and landed later lands as it was given) of the draft an
+    authoring lands (`build.land`). A plan its issuer hands in whole — a plan file the system's planner did not write, or a `spec` given
     closed — is admitted by his go, in any mode and with none (`_admitted_by_its_go`): the Level-2 review is of the
     system planner's product, the engine's own checks run on it all the same. The go is refused first where his words
     ask what the plan does not carry. A file the planner wrote (`reviewed`) is that product: it lands over the review the
@@ -860,28 +863,36 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     a party by himself (None)."""
     beyond, joined = _the_gos_obligations(engine, plan, goal, spec, root_id, said) if plan is not None else ((), {})
     if beyond and not dispute.strip():
-        return None, None, _held_by_the_go(root_id, plan, beyond), given
+        return None, None, _held_by_the_go(root_id, plan, beyond), given, None
     if (plan is not None and not given and engine.graph.get_task(TaskId(str(root_id))) is None
             and (left := holds_the_go(plan, engine.graph)) and (spec.get("subtasks") or _kept_sentences(plan))
             and not engine.signer(_the_goals_holder(engine, assignee, True))[1]):
-        return None, None, _held_by_its_review(plan, left), given
+        return None, None, _held_by_its_review(plan, left), given, None
     if given:
         changed = plan is not None and _the_planners(plan)
-        return _admitted_by_its_go(str(said).strip(), dispute.strip(), changed), None, None, True
+        return _admitted_by_its_go(str(said).strip(), dispute.strip(), changed), None, None, True, None
     if plan is not None:
-        return (_the_files_review(plan, beyond, dispute.strip(), joined),
-                _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
-    return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee, spec is None), None, False
+        carried = {"plan": _planning.text_of(plan), "heard": beyond, "why": dispute.strip(), "by": caller_id(),
+                   "joined": joined if str(said).strip() else None}
+        return (_the_files_review(**carried),
+                _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True, carried)
+    return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee, spec is None), None, False, None
 
 
 def _replaces_the_held(engine: Engine, root_id, plan: Optional[str]) -> None:
     """The go its giver holds on `root_id` let go for this one (`Engine.replace_the_held_go`), its new checks run, where
     `plan` is another file than the held one, of the system's planner's, whose own review leaves nothing open: what was
-    found in the held plan is no finding of this one. The same file sent again, or one with a finding of its own, answers
-    what stands open."""
+    found in the held plan is no finding of this one. The same file sent again answers what stands open; one with a finding
+    of its own is held on it (`critic.runner._over_another_plans`)."""
     if plan is not None and reviewed(plan) and not holds_the_go(plan, engine.graph) and (file := _the_kept_file(plan)) != (
-            engine.authorings.kept_record(root_id).get("build", {}).get("plan")):
+            engine.held_file(root_id)):
         engine.replace_the_held_go(root_id, file)
+
+
+def _the_planners_file(plan: Optional[str]) -> Optional[str]:
+    """The kept file of `plan` where it is the system planner's, carrying its review (`reviewed`) — what its landing is given
+    on (`drafts.given_on`) —, else None: a plan handed in carries none of its own."""
+    return _the_kept_file(plan) if plan is not None and reviewed(plan) else None
 
 
 def _the_persons(engine: Engine, node: str, spec):
@@ -936,13 +947,13 @@ def _held_by_its_review(plan: str, left: dict) -> dict:
             "lifts": {"refine": {"verb": "refine_plan", "plan": path, "note": note}}}
 
 
-def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optional[dict] = None):
+def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optional[dict] = None, by: str = ""):
     """The review the system's planner ran over exactly this file (`planning.author`), taken as the reading of each
     draft its go lands — no model called: a root's creation is read whole, with the split it is posed with, a split of a node that
     stands by itself.
     `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
-    for running the plan as it stands. What his words were read to oblige — the file's reading, the go's joined to it
-    (`joined`, `_the_gos_obligations`) — lands with the root it creates, every utterance the go stands on recorded read."""
+    for running the plan as it stands, `by` who gave the go. What his words were read to oblige — the file's reading, the go's
+    joined to it (`joined`, `_the_gos_obligations`) — lands with the root it creates, every utterance the go stands on recorded read."""
     doc = _artifact.parse(_planning.text_of(plan))
     r = joined or doc["review"]
     left, owed, split = _the_files_findings({**doc, "review": r})
@@ -983,7 +994,7 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
         still = set(open_findings(engine.drafts_review(TaskId(node))) or ())
         for g in heard if r.get("semantic_covered") is not None else ():
             if undecided_key(g) in still:
-                engine.dispute_review_finding(TaskId(node), undecided_key(g), why, AgentId(caller_id()), None, "explore")
+                engine.dispute_review_finding(TaskId(node), undecided_key(g), why, AgentId(by or caller_id()), None, "explore")
     return read
 
 
@@ -1088,13 +1099,27 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
             return _the_held_act_lands(engine, root_id)
     spec, request, build = engine.authorings.kept[str(root_id)]
     act, keep = _decompose.authoring(engine, request, root_id, **build)
-    said = {}
-    if engine.authorings.kept_record(root_id).get("refused"):      # …its go was refused over its checks: they run again
+    said, refused, file = {}, engine.authorings.kept_record(root_id).get("refused"), build.get("plan")
+    # …a go kept before it kept what it carried: its file as it is
+    carried = build.get("carried") or ({"plan": file} if _the_planners_file(file) else None)
+    # …refused, it held nothing: no review of the act held there is of the file it names, whoever wrote that
+    file = file if carried or refused else None
+    if refused and (carried or {}).get("heard") and not engine.answers_for(carried["by"], caller_id()):
+        why = (f"the go kept on {root_id} is {carried['by']}'s, and holds his answer to what his words at it ask beyond the plan: "
+               f"it is his to land. " + (engine.held_by_another(root_id) or (
+                   f"A go of your own: `auto_decompose(root_id='{root_id}', plan=<the plan's file>)`" if signed_by_the_person() else
+                   f"Yours meanwhile: `refine_plan(plan={build['plan']}, note=<what it must mend>)` writes a plan file for his go")))
+        return {"refused": True, "error": why, "reason": why}
+    if refused:      # …its go was refused over its checks: they run again
         said = _checked_over_the_base(engine, spec, root_id)
+    review, answer = _the_doors_review, _the_decomposers_answers(engine, root_id, build.get("assignee"))
     try:
-        with engine.drafts.read(root_id, True):      # …the act it is kept as, whoever lands it
-            _decompose.land(engine, root_id, act, _the_doors_review,
-                            _the_decomposers_answers(engine, root_id, build.get("assignee")), spec, keep)
+        with engine.drafts.read(root_id, True), given_on(file):
+            # …the act it is kept as, whoever lands it — over the review its go carried, his words at it and his reason beside,
+            # whatever became of the file since: where a refused go's has not been taken, or the held act's is of another plan
+            if carried and (refused or engine.drafts_review(root_id, stale=True).get("of") != file):
+                review, answer = _the_files_review(**carried), answer and _the_persons
+            _decompose.land(engine, root_id, act, review, answer, spec, keep)
     except (DraftUnreviewed, Unread) as no:
         return _not_landed(engine, root_id, no)
     return {"root_id": root_id, "subtasks": [{"id": str(c.id), "description": c.spec.description}
