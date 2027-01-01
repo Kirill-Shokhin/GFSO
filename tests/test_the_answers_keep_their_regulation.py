@@ -35,11 +35,12 @@ from gfso.engine.validation import HELD_AT_START, DraftUnreviewed
 from gfso.mcp.server import create_server
 from gfso.runtime import ProjectRegistry
 from gfso.config import agent_id
-from gfso.decompose import planning
+from gfso.decompose import artifact as A, planning
 from gfso.decompose.build import build_graph_live
 from tests.support import criterion
 from tests.support import make_engine
-from tests.test_a_plan_s_answer_holds_its_text import GOAL, home  # noqa: F401
+from tests.test_a_plan_s_answer_holds_its_text import GOAL, home, planner  # noqa: F401
+from tests.test_an_over_strict_goal_is_repaired_at_the_goal import COUNTS, STRICT, Model, fold, plan_of, turns
 from tests.test_the_go_only_adds_to_the_plan import _plan
 from tests.test_the_agents_door_discloses_like_the_page import (F, FAILED, FOUND, ME, PART, RISKS, TAKEN, Checker,
                                                                 _child, dev_graph)
@@ -432,6 +433,8 @@ def test_every_form_and_field_of_the_document_has_an_example(doc_graph):
     assert not (missing := set(forms) - set(shown)), f"forms with no example in {DOC.name}: {sorted(missing)}"
     unsaid = {f: sorted(rest) for f, row in forms.items() if (rest := row[2] - shown[f] - UNSHOWN.get(f, set()))}
     assert not unsaid, f"fields no example of {DOC.name} says: {unsaid}"
+    unnamed = {f: sorted(rest) for f, said in shown.items() if (rest := said - forms[f][2] - EVERY)}
+    assert not unnamed, f"fields an example of {DOC.name} says that its form's row does not name: {unnamed}"
     # …and the list only shrinks: a field an example says is no longer listed
     assert not (said := {f: sorted(UNSHOWN[f] & shown.get(f, set())) for f in UNSHOWN if UNSHOWN[f] & shown.get(f, set())}), \
         f"fields UNSHOWN lists that an example says — take them off the list: {said}"
@@ -440,8 +443,8 @@ def test_every_form_and_field_of_the_document_has_an_example(doc_graph):
 #: what no example of the document's graph says yet, by form, each with why — a state that graph does not reach. A list
 #: that only shrinks (`test_every_form_and_field_of_the_document_has_an_example`).
 UNSHOWN = {
-    # …a go refused, a criterion the person never asked for, a plan past what one answer holds: an authoring's own
-    "plan": {"beyond", "consequence", "criteria", "how_to_read", "refused_by_the_go"},
+    # …a go refused, a criterion the person never asked for: an authoring's own
+    "plan": {"beyond", "consequence", "criteria", "refused_by_the_go"},
     "held": {"until"},                                      # …an act kept to a bound the graph's held acts are not
     "work": {"verdict", "failed", "consequence"},           # …a validator's run over a committed tree
     "checks": {"inputs"},                                   # …a check that reads files of its own
@@ -689,7 +692,7 @@ def _plan_cases(d: DocGraph) -> None:
         return SimpleNamespace(root_id=build_graph_live(_plan(), request, e, root_id=root_id, assignee=agent_id())[1])
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(TL, "_PLANNING", {})
-        mp.setattr(planning._decompose, "default_llm", lambda *a, **k: SimpleNamespace(calls=[]))
+        mp.setattr(planning._decompose, "default_llm", planner)
         mp.setattr(planning._decompose, "decompose_into", authored)
         mp.setattr(planning._decompose, "refine_with", lambda *a, **k: (False, None, []))
         mp.setattr(planning, "_review", lambda *a, **k: {"by": "m"})
@@ -701,6 +704,21 @@ def _plan_cases(d: DocGraph) -> None:
         while "\nwriting · " in "\n" + _door_said(d.reg, "plan", {"writing": handle, "project": "plan"}):
             time.sleep(0.05)
         d.say("plan", "plan", project="plan", writing=handle)
+    _cut_case(d)
+
+
+def _cut_case(d: DocGraph) -> None:
+    """A note's round that took a check out of the goal, his words twice read as not asking it — and the plan past what one
+    answer holds."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(TL, "_PLANNING", {})
+        mp.setattr(TL, "PLAN_TEXT_MAX", 0)
+        mp.setattr(planning._decompose, "default_llm", lambda *a, **k: round_)
+        mp.setattr(planning, "_review", lambda *a, **k: {"by": "m"})
+        round_ = Model([fold(COUNTS)], cut=turns(False, False))
+        asked = {"plan": A.render(GOAL, plan_of(STRICT), {"by": "m"}), "note": "see to it", "project": "plan"}
+        while "\nwriting · " in "\n" + d.say("plan_cut", "refine_plan", **asked):
+            time.sleep(0.05)
 
 
 @pytest.fixture(scope="module")

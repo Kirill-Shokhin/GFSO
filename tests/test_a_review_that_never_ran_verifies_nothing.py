@@ -51,7 +51,7 @@ def _a_plan_with_a_hole_in_it(e):
                   assignee="exec-1")
     T.decompose(e, "par", [{"task_id": "par.kid", "spec": {"description": "kid", "criteria": [criterion("k", "K")]},
                             "assignee": "exec-1", "covers": ["g"]}], accepted_risks=REGISTER)
-    T.edit_criteria(e, "par", [criterion("g", "G"), criterion("h", "H")], agent="exec-1")
+    T.edit_criteria(e, "par", [criterion("g", "G"), criterion("h", "H")], agent="user")   # …the goal's issuer
     e.wait_idle()
     assert [h.get("check") for h in T.list_holes(e)["holes"]] == ["CHECK-1:coverage"], (
         "the probe never produced the structural hole it is about")

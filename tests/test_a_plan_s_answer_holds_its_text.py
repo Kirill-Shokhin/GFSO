@@ -16,11 +16,13 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from gfso import config, tools_llm as TL
 from gfso.api.server import create_app
 from gfso.config import agent_id
+from gfso.core.protocol.invariants import as_demanded
 from gfso.decompose import NoPlan, artifact as A, planning
 from gfso.decompose.build import build_graph_live
 from gfso.mcp import server as MS
 from gfso.mcp.server import create_server
 from tests.support import make_engine, written, said_back
+from tests.test_his_demand_is_not_cut_from_a_part import Model
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 
 # …a writing held by the test and a wait's own end, far past any loaded machine: a wait ended before WAIT was woken,
@@ -33,12 +35,18 @@ def _authored(e, request, root_id, **_):
     return SimpleNamespace(root_id=build_graph_live(_plan(), request, e, root_id=root_id, assignee=agent_id())[1])
 
 
+def planner(*a, **k) -> Model:
+    """The planning's model where no model is: what a round asks it of a sentence, whether the person's words state it, is
+    answered off GOAL — stated where it stands there, word for word."""
+    return Model(lambda row, sentence: [as_demanded(sentence) in as_demanded(GOAL)])
+
+
 @pytest.fixture
 def home(monkeypatch, tmp_path):
-    """The state directory, here; no model anywhere."""
+    """The state directory, here; no model anywhere, a stand-in for the planning's (`planner`)."""
     monkeypatch.setattr(planning, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(TL, "_PLANNING", {})
-    monkeypatch.setattr(planning._decompose, "default_llm", lambda *a, **k: SimpleNamespace(calls=[]))
+    monkeypatch.setattr(planning._decompose, "default_llm", planner)
     monkeypatch.setattr(planning._decompose, "decompose_into", _authored)
     monkeypatch.setattr(planning._decompose, "refine_with", lambda *a, **k: (False, None, []))
     monkeypatch.setattr(planning, "_review", lambda *a, **k: {"by": "m"})

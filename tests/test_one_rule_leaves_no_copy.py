@@ -6,6 +6,8 @@ import pickle
 import re
 from pathlib import Path
 
+from gfso.core.graph.review import undecided_line
+from gfso.decompose.cuts import own_words
 from gfso.decompose.seams import RUNS, SeamFinding
 
 GFSO = Path(__file__).resolve().parents[1] / "gfso"
@@ -27,6 +29,13 @@ def test_whether_a_party_is_the_nodes_executor_is_asked_of_its_owner_alone():
 def test_an_undecided_line_is_worded_by_its_owner_alone():
     hits = [h for h in _hits(r"\[undecided[\] ]") if "review.py" not in h]
     assert not hits, hits
+
+
+def test_a_note_that_repeats_what_an_undecided_line_opens_with_says_nothing_of_its_own():
+    # …the line as its owner words it, what it admits left off by whoever sent it back: read by who tells his words apart
+    g = {"part": "core", "obligation": "[core] the counter counts bytes", "admits": "it counts none"}
+    opens, _, admits = undecided_line(g).partition(" — admits: ")
+    assert admits == "it counts none" and own_words(opens, {"undecided_obligations": [g]}) == ""
 
 
 def test_a_seam_finding_keeps_its_kind_and_part_through_a_copy():

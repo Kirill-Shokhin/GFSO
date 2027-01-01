@@ -38,8 +38,8 @@ from __future__ import annotations
 import pytest
 
 from gfso import tools as T
-from gfso.core.types import Verdict, TaskId
-from tests.support import criterion, make_engine, REGISTER
+from gfso.core.types import TaskId
+from tests.support import criterion, instrument_passes, make_engine, REGISTER
 
 
 def _engine():
@@ -96,11 +96,8 @@ def test_an_instrument_opens_the_seam_ON_THE_VERDICT_IT_PRODUCED():
 
     assert T.signal(e, "leaf", "PASS", "val-1")["accepted"] is False, "a bare signature closed it"
 
-    t = e.graph.get_task(TaskId("leaf"))
-    e.record_reviewer_verdict(TaskId("leaf"), Verdict.PASS, [], reviewer="val-1",
-                              observed={c.name: {"note": "ran it, it printed what it should",
-                                                 "ran": [p.command for p in (c.check or ())]}
-                                        for c in t.spec.criteria})
+    # …by its own run: a hand record binds only from the node's issuer (`recorded_by_an_appointed_observer`)
+    instrument_passes(e, TaskId("leaf"), validator="val-1")
     out = T.signal(e, "leaf", "PASS", "val-1")
 
     assert out["accepted"] is True, out.get("error")

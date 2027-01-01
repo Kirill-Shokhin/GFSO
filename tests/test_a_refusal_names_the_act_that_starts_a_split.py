@@ -60,5 +60,6 @@ def test_the_bare_assign_refusal_reserves_create_task_for_a_standing_split():
 
 def test_create_tasks_description_reserves_parent_and_covers_for_a_standing_split():
     doc = T.create_task.__doc__
-    assert "already stands" in doc and "decompose(parent, children, accepted_risks=" in doc
+    assert "already stands" in doc and "`decompose(parent_id=parent, children=children, accepted_risks=…)`" in doc
+    assert "`parent_id` + `covers` ADD ONE CHILD to a split that already stands" in doc
     assert "MANDATORY on a node you" not in doc

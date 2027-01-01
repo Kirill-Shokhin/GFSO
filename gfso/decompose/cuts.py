@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from difflib import SequenceMatcher
 
-from gfso.core.graph.review import STILL_ADMITTED, UNDECIDED, digest, finding_reasons, pieces_of, undecided_line, undecided_named
+from gfso.core.graph.review import STILL_ADMITTED, UNDECIDED, digest, finding_reasons, pieces_of, undecided_head, undecided_line, undecided_named
 from gfso.core.protocol.invariants import as_demanded
 from gfso.critic.runner import OWN_WORDS
 
@@ -401,7 +401,7 @@ def own_words(note: str, review: dict, more=()) -> str:
     gs, why = review.get("undecided_obligations") or (), finding_reasons(review)
     said = {*str(review.get("semantic_findings") or "").splitlines(), *(f"{k} — {w}" for k, w in why.items() if w), *undecided_named(review),
             *map(undecided_line, gs), *(k for k in why if k.startswith(UNDECIDED)),
-            *(x for g in gs if g.get("part") for x in (f"[undecided] {g['obligation']}", str(g["obligation"]))), *more}
+            *(x for g in gs if g.get("part") for x in (undecided_head(g), str(g["obligation"]))), *more}
     whole, said = " ".join(note.split()), sorted((" ".join(x.split()) for x in said if x.strip()), key=len, reverse=True)
     # …a dash in any of its forms, as texts are compared everywhere (`as_demanded`): a copyist types a plain one
     repeated = "|".join(re.sub(r"\\?[‐‑‒–—−-]", "[‐‑‒–—−-]", re.escape(x)) for x in said) or r"(?!)"

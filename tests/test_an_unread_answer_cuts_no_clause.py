@@ -14,6 +14,7 @@ import gfso.decompose as D
 from gfso.critic.runner import criterion_digest
 from gfso.decompose.loop import AGREE_SCHEMA
 from tests.support import make_engine
+from tests.test_a_plans_author_is_told_each_rule_as_it_runs import READ_AGAIN
 
 PINNED = "counts match wc"
 A, B = "lines are sorted", "lines are sorted by name"
@@ -117,4 +118,4 @@ def test_a_reply_by_numbers_is_read_in_one_call(checked):
     line = (f"root / criterion rc1: its description states «{A}», which the person's words ask, and no check of it refuses "
             f"it — a result that breaks: {A} passes every check of it")
     assert said == f"{PINNED}; {A}" and agree.residue() == [line + " — the repair did not pin it: read at contact (§8.3)"]
-    assert agree.repair() == [line + ". Pin a check of it that refuses that result"]
+    assert agree.repair() == [f"{line}. Pin a check of it that refuses that result. {READ_AGAIN}"]

@@ -123,7 +123,7 @@ with nothing to say says `none`.
 | held | any | 250 + 1 per text | outcome, kind, awaits, advance, until, changed |
 | writing | system work | 60 | outcome, handle |
 | work | system work | 60 + 40 per failed + 45 per consequence + 1 per text | outcome, verdict, failed, review, parts, advance, consequence |
-| plan | system work | 200 + 1 per text + 45 per consequence | plan, path, parts, criteria, text, refused_by_the_go, beyond, how_to_read, consequence |
+| plan | system work | 200 + 1 per text + 45 per consequence | plan, path, parts, criteria, text, refused_by_the_go, goal_cuts, beyond, how_to_read, consequence |
 | node | node | 200 + 30 per criterion | name, state, holder, turn, criteria, parts |
 | projection | node | 200 + 30 per criterion + 110 per part | name, state, holder, turn, criteria, parts, part |
 | spec | node | 100 + 1 per text | description, deadline, scope |
@@ -526,10 +526,25 @@ int main(void) {
 
 ```
 
+A note's round that took a check out of the goal, its plan past what one answer holds:
+
+```answer plan_cut
+say: Write to the person now, before any other call: it splits into core, io; the review left 0 thing(s) the goal asks undecided; and any decision in the file they never asked for. Tell them what a repair cut from the goal's criteria (goal_cuts): «counts» was changed, no longer checked: a table whose columns do not line up; a note can ask for one back. Its review could not be had, so the go is held until that is answered: `refine_plan(plan=path, note='read it again')`, then read the new file; or the person answers it on the go they give.
+plan · <data>/plans/36252aadfcc5.gfso · parts 2
+cut from the goal: counts · no longer checked: a table whose columns do not line up
+before: counts match wc
+- pinned check — make && ./wc2 {inputs}/a.c behaves: `make && ./wc2 {inputs}/a.c` → expect (the whole output): 1 3 29 (`{inputs}` = 1 file(s) pinned with this probe: a.c@9e91b35b)
+- pinned check — columns are aligned: `./wc2 a | ./aligned` → expect (a part of the output): yes
+after: counts match wc
+- pinned check — make && ./wc2 {inputs}/a.c behaves: `make && ./wc2 {inputs}/a.c` → expect (the whole output): 1 3 29 (`{inputs}` = 1 file(s) pinned with this probe: a.c@9e91b35b)
+«- pinned check — columns are aligned: `./wc2 a | ./aligned` → expect (a part of the output): yes»: read twice as not asked by the person's words: cut
+read `text` whole, the file at `path` if there is none (the [inputs] at its end are the checks' files, named by hash); a check whose `expect` its command cannot print will fail correct work: that is a note. A note → refine_plan(plan=path, note=note); the go → auto_decompose(plan=path)
+```
+
 ### Verdict
 
 ```answer verdict_fail
-say: The verdict on 'op.pg_n5' is the person's: show them the validator's verdict on each criterion (`per_criterion` here) — ask them, and sign what they decide: `signal(task_id=op.pg_n5, signal=<PASS or FAIL>)`, or they sign on their page
+say: The verdict on 'op.pg_n5' is the person's: show them the validator's verdict on each criterion (`per_criterion` here) — ask them, and sign what they decide: `signal(task_id=op.pg_n5, signal=FAIL)`, or they sign on their page
 FAIL · instrument · MM-DD hh:mm · failed: reads_first
 ```
 
@@ -546,7 +561,7 @@ delivered, none — nothing but its work lifts it. `get_verdict(task_id=…, cri
 check that ran, what it observed:
 
 ```answer verdict_evidence
-say: The verdict on 'op.pg_n5' is the person's: show them the validator's verdict on each criterion (`per_criterion` here) — ask them, and sign what they decide: `signal(task_id=op.pg_n5, signal=<PASS or FAIL>)`, or they sign on their page
+say: The verdict on 'op.pg_n5' is the person's: show them the validator's verdict on each criterion (`per_criterion` here) — ask them, and sign what they decide: `signal(task_id=op.pg_n5, signal=FAIL)`, or they sign on their page
 reads_first · ✗ · check reads_first
 evidence: ran `check reads_first`: 41 fetched, 3 expected
 ```
@@ -590,7 +605,7 @@ verified: false
 execution_admitted: false
 open: no current review
 gate_passed_means · 213 chars
-draft_review · 12 entries · 3621 chars
+draft_review · 12 entries · 3635 chars
 ```
 
 ### Party, project, text

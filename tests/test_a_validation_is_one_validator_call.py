@@ -48,8 +48,9 @@ class _Counts:
         self.calls[-1]["stage"] = stage
 
 
-def _rich(e, tid: str, work, issuer: str = "alice"):
-    """`tid` delivered from `work`, its contract 4 criteria pinning PINS checks in all."""
+def _rich(e, tid: str, work, issuer: str = "user"):
+    """`tid` delivered from `work`, its contract 4 criteria pinning PINS checks in all: the person's own goal, the one that
+    is self-assigned (§10.1) — one held by another name is his seam, its tree checked before it is delivered."""
     T.create_task(e, tid, {"description": "a rich contract", "criteria": [
         criterion(f"{tid}_c{k}", f"part {k} holds", check=[_check(i) for i in range(k * 10, k * 10 + 10)])
         for k in range(PINS // 10)]}, issuer)

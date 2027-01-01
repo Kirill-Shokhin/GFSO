@@ -247,10 +247,15 @@ def is_undecided(key) -> bool:
     return str(key).startswith(UNDECIDED)
 
 
+def undecided_head(g: dict, by: str = "") -> str:
+    """What an undecided obligation's line opens with: that it is undecided — `by`, what leaves it so where the line names
+    it (a split's critique) — and the obligation."""
+    return f"[undecided{' by ' + by if by else ''}] {g.get('obligation')}"
+
+
 def undecided_line(g: dict, by: str = "") -> str:
-    """An undecided obligation as a review's line says it: what it is and what the criteria still admit — `by`, what
-    leaves it undecided where the line names it (a split's critique)."""
-    return f"[undecided{' by ' + by if by else ''}] {g.get('obligation')} — admits: {g.get('admits')}"
+    """An undecided obligation as a review's line says it: what it is (`undecided_head`) and what the criteria still admit."""
+    return f"{undecided_head(g, by)} — admits: {g.get('admits')}"
 
 
 #: the kind of a finding that is one more case of what a pinned check already runs (`critic.runner.KINDS`)
