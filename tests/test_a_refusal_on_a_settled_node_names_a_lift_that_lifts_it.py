@@ -9,6 +9,7 @@ from gfso import tools as T
 from gfso.core.types import AgentId, PlaceUnavailable, State, TaskId, VOLUME
 from gfso.derivations import derivation, deriving_at
 from gfso.engine.blind import unshown
+from gfso.roster import publish_the_workforce
 from tests.support import criterion, derivations, make_engine, spec
 from tests.test_reopen import _drive_to_done, _parent_child
 
@@ -59,17 +60,19 @@ def test_a_shut_root_is_refused_before_any_review_holds_it(engine):
 
 
 def test_a_new_pin_over_a_place_down_stops_the_project_and_names_the_pin_kept(engine):
-    """n1 DONE, the place gone: the issuer's new pin cannot be derived where the work runs. The door stops the project for
-    the person, as any place down does, and tells the writer his lifts — keep the pin now, or the same act once the place
-    is back, the person's to bring back — and n1 stays DONE: an outage is no verdict on the act."""
-    _drive_to_done(engine)
+    """ch DONE under a live goal a registered executor holds, the place gone: the issuer's new pin cannot be derived where the
+    work runs. The door stops the project for the person, as any place down does, and tells the writer his lifts — keep the
+    pin now, or the same act once the place is back, the person's to bring back — and ch stays DONE: an outage is no verdict
+    on the act."""
+    _parent_child(engine)
+    publish_the_workforce(engine, {"pm": {"kind": "llm-executor"}})
     _place_gone(engine)
-    with deriving_at(engine, TaskId("n1"), derivations("c2")):
-        out = T.answering(T.edit_criteria)(engine, "n1", [criterion("c2")], agent="boss")
+    with deriving_at(engine, TaskId("ch"), derivations("c2")):
+        out = T.answering(T.edit_criteria)(engine, "ch", [criterion("c2")], agent="pm")
     engine.wait_idle()
     assert "keep the pin" in out["error"] and "once the place is back" in out["error"], out
     assert engine.stops.paused(), "no stop for the person"
-    assert engine.graph.get_state(TaskId("n1")) == State.DONE
+    assert engine.graph.get_state(TaskId("ch")) == State.DONE
 
 
 def test_an_internal_writer_still_meets_the_place_down(engine):

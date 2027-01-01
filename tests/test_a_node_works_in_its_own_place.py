@@ -1032,6 +1032,7 @@ def test_a_consent_that_meets_its_place_down_waits_and_is_not_parked(tmp_path, m
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
     for aid in ("exec-1", "exec-2"):
         agents.register(aid, "llm-executor", workdir=str(base), project="p")
+    publish_the_workforce(e, agents.list())
     T.create_task(e, "r", {"description": "top", "criteria": [criterion("t")]}, assignee="exec-1")
     T.decompose(e, "r", [{"task_id": "g", "spec": {"description": "g", "criteria": [criterion("m")]},
                           "assignee": "exec-2", "covers": ["t"]}], accepted_risks=REGISTER)
