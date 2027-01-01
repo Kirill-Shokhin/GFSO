@@ -479,17 +479,28 @@ def _states(parts) -> str:
 
 def node(verb: str, out: dict, args: dict, me=None) -> Answer:
     """A node: its name, state, holder and whose turn it is; its criteria by name with their verdicts; its parts by
-    state."""
+    state; who performs it."""
     a = Answer("node", criterion=len(out.get("criteria") or ()))
     a.line(("name", out.get("name") or out.get("id")), ("state", out.get("state")),
            ("holder", out.get("assignee") and f"held by {out['assignee']}"),
            ("turn", out.get("turn") not in (None, out.get("assignee")) and f"turn {out['turn']}"))
-    a.line(("criteria", _criteria_line(out))).line(("parts", _states(out.get("parts") or ())))
+    a.line(("criteria", _criteria_line(out))).line(("parts", _states(out.get("parts") or ()))).line(
+        ("performed", _performed(out.get("performed"))))
     if verb == "project":   # …what an author or a checker reasons over first: each part on its line
         a.form, a.units["part"] = "projection", len(out.get("parts") or ())
         for p in out.get("parts") or ():
             a.line(*_part_line(p, out.get("id") or args.get("task_id")))
     return a
+
+
+def _performed(how: dict | None) -> str:
+    """Who performs a node's version in force (`tools.performed`), '' before a consent to it."""
+    if not how:
+        return ""
+    return (f"performed {how['mode']} by {how['by']}"
+            + (f" {'in ' + how['execution'] if how['execution'] else 'on this host'}" if "execution" in how else "")
+            + (f" from {how['from'][:12]}" if "from" in how else "")
+            + (f", models {value(how['models'])}" if how.get("models") else ""))
 
 
 def _part_line(p: dict, whole=None) -> list:

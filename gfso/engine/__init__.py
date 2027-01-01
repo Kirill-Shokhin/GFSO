@@ -2202,6 +2202,10 @@ class Engine:
         """The recorded model calls themselves — stage, model, node, tokens, cost, duration."""
         return self._storage.get_usage(limit)
 
+    def models_run(self, task_id: TaskId, stage: str, since: datetime) -> list:
+        """The models `stage`'s sessions on the node ran on since `since`, costliest first (`StoragePort.models_run`)."""
+        return self._storage.models_run(str(task_id), stage, since.isoformat(sep=" ", timespec="seconds"))
+
     def usage_totals(self, limit: int = USAGE_PAGE) -> dict:
         """{calls, tokens…, cost_usd, by_stage} over the recorded model calls of THIS project.
 

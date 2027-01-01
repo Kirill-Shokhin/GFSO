@@ -124,7 +124,7 @@ with nothing to say says `none`.
 | writing | system work | 60 | outcome, handle |
 | work | system work | 60 + 40 per failed + 45 per consequence + 1 per text | outcome, verdict, failed, review, parts, advance, consequence |
 | plan | system work | 200 + 1 per text + 45 per consequence | plan, path, parts, criteria, text, refused_by_the_go, goal_cuts, beyond, how_to_read, consequence |
-| node | node | 200 + 30 per criterion | name, state, holder, turn, criteria, parts |
+| node | node | 200 + 30 per criterion | name, state, holder, turn, criteria, parts, performed |
 | projection | node | 200 + 30 per criterion + 110 per part | name, state, holder, turn, criteria, parts, part |
 | spec | node | 100 + 1 per text | description, deadline, scope |
 | criteria | node | 200 per criterion + 1 per text | criterion, text, asked, check, command, expect |
@@ -168,17 +168,26 @@ block. Times are the run's own clock (`MM-DD hh:mm`). An example with no case is
 ```answer node
 Part 5 · VALIDATING · held by engineering · turn user
 criteria 0/3: fast_live ⊥ · reads_first ✗ · one_read ⊥
+performed chat by engineering on this host
 ```
 
 `get_task(task_id=…)` answers what the page shows of a node before any click: its name, state, holder, whose turn it is
 where that is not its holder (§12.13), each criterion by name with its verdict's mark (✓ pass, ✗ fail, ⊥ none,
-§2.3) — up to twelve, the failed first, the rest counted (`… · 67 more`) —, its parts counted by state:
+§2.3) — up to twelve, the failed first, the rest counted (`… · 67 more`) —, its parts counted by state, and,
+once a consent to its version in force stands, who performs it:
 
 ```answer node_parts
 Operational · EXECUTING · held by user
 criteria 0/1: g ⊥
 parts 8: EXECUTING 4 · VALIDATING 2 · OFFERED 1 · CANCELLING 1
+performed chat by user
 ```
+
+`performed` says what no state says: `auto`, a registered executor's sessions, or `chat`, the holder's own; by whom, where
+and from what commit as that ACCEPT's row records, what it does not record left out; and, of an executor, the models
+sessions on the node ran on since the consent in force, as the usage ledger says (`performed auto by exec-1 on this
+host, models …`), never the one its role names now: an earlier version's stay on the ledger, and a call refused before
+it ran names none.
 
 About 180 characters for a leaf of three criteria (4,539 on 12-09), about 700 for a node of 79 (87,761 on 12-09; its
 79 names alone were 3,684 on 12-10). The

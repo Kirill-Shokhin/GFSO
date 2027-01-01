@@ -20,10 +20,11 @@ from typing import Optional, Union
 from gfso.core.types import (HOST, INPUTS_TOKEN,
     TaskId, AgentId, Spec, Criteria, AcceptedRiskItem, CriterionMapping, DepEdge, seams_apart,
     SignalData, Signal, Predictability, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS, Verdict, State,
-    RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
+    RevisionReason, Register, Stage, register_of, settled_positive, passed, TERMINAL_STATES,
 )
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, vector
-from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_issuer_key, root_of, signs_as, standing_split
+from gfso.core.graph.model import (consent_in_force, door_off_s, on_the_wall, performed_at, persons_over, root_issuer_key,
+                                   root_of, signs_as, standing_split)
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.accounting import SETTLED_LEFT_OUT, left_out_checks
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
@@ -361,7 +362,8 @@ def _my_record(engine: Engine, t, who: str) -> dict:
 @one_read
 def get_task(engine: Engine, task_id: str, section: str = "") -> Optional[dict]:
     """Read a node as its page shows it before any click: name, state, holder, whose turn, each criterion by name with
-    its verdict (✓ pass, ✗ fail, ⊥ none), its parts by state. Each part the page opens on a click is its own `section`:
+    its verdict (✓ pass, ✗ fail, ⊥ none), its parts by state, and who performs it once a consent
+    to its version stands. Each part the page opens on a click is its own `section`:
     `spec` (description, deadline, scope), `criteria` (all of them whole with their pinned checks — read this before
     `edit_criteria`), `criteria/<name>`, `criteria/<name>/checks`, `parts`, `deps`, `register`, `history` (the log),
     `history/<n>` (one entry whole), `challenge`, `block`. A criterion of a split names the pinned checks of the DONE
@@ -402,6 +404,23 @@ def turn_after(engine: Engine, t) -> Optional[str]:
     return whose_turn(engine, t)
 
 
+def performed(engine: Engine, t) -> Optional[dict]:
+    """How the version of `t` in force is performed, None before a consent to it: {mode, by, execution (None: this host),
+    from, models} — `auto`, a registered executor's sessions, or `chat`, its holder's own —, as that ACCEPT's row says it,
+    what the row does not say left out; `models`, an executor's: what the ledger says sessions on the node ran on since
+    the consent in force, never what the role names now — since its time, as a ledger row names no version: a session that
+    ended in the consent's own second still counts."""
+    if (row := consent_in_force(engine.graph, t)[1]) is None:
+        return None
+    # …a consent from before the row said it: a registered role's node is its own sessions'
+    ran = performed_at(engine.graph, t) or {
+        "hands": str(t.assignee) if engine.workforce.kind_of(t.assignee) == "llm-executor" else None}
+    hands = ran.get("hands")
+    return {"mode": "auto" if hands else "chat", "by": hands or str(t.assignee),
+            **({"execution": ran["execution"]} if "execution" in ran else {}), **({"from": row.commit} if row.commit else {}),
+            **({"models": engine.models_run(t.id, Stage.EXECUTOR, row.timestamp)} if hands else {})}
+
+
 @one_read
 def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     """`get_task` whole, each part's check spelled out under the criterion it rests on: the page's panel
@@ -415,6 +434,8 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     out = {**task_out(t, engine), "checker": engine.checker(t.id)}   # …who checks its deliveries (`set_checker`)
     if first := engine.first_contract(t.id):                         # …and what it was first issued as (Inv-7)
         out["first_contract"] = first
+    if how := performed(engine, t):                                  # …and who performs the version in force
+        out["performed"] = how
     if said := engine.serves_of(engine, t.id):                      # …and what its executor says its delivery serves
         out["serves"] = said
     if engine.lands(t.id):                                            # …and that its validation is a landing's (`set_runs`)

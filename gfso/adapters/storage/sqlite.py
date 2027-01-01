@@ -28,6 +28,11 @@ from gfso.adapters.storage import person
 log = logging.getLogger(__name__)
 
 
+#: the models of the ledger's sessions that did work — a refusal spends nothing — costliest first; `{}`: of which rows
+_MODELS_RUN = ("SELECT model FROM llm_usage WHERE model != '' AND (cost_usd > 0 OR input_tokens > 0 OR output_tokens > 0 "
+               "OR cache_input_tokens > 0){} GROUP BY model ORDER BY COALESCE(SUM(cost_usd), 0) DESC, model")
+
+
 def _state_of(row: sqlite3.Row) -> "tuple[State, Optional[DoneReason]]":
     # Read-side migration: pre-v3.7 DBs stored cancellation as DONE(reason=CANCELLED); canon v3.7
     # gives it its own terminal state (§12.6). Map on read — no new writes produce the legacy form.
@@ -311,10 +316,7 @@ def peek_project(db_path: str) -> Optional[dict]:
             root = _one(c, "SELECT state, done_reason, spec_json, created_at FROM tasks "
                               "WHERE parent_id IS NULL ORDER BY created_at LIMIT 1")
             spent = _one(c, "SELECT MAX(ts), SUM(cost_usd) FROM llm_usage")
-            # who ran it: the models of its sessions that did work — a refusal spends nothing — costliest first
-            models = [r[0] for r in _all(c, "SELECT model FROM llm_usage WHERE model != '' AND (cost_usd > 0 "
-                                              "OR input_tokens > 0 OR output_tokens > 0 OR cache_input_tokens > 0) "
-                                              "GROUP BY model ORDER BY SUM(cost_usd) DESC")]
+            models = [r[0] for r in _all(c, _MODELS_RUN.format(""))]        # who ran it
             # a party's act, not the clock's: lapses fire on a mere load of an old project's engine
             # (dozens within one minute on 2026-10-24), and a lapse is no one working in it
             acted = ((_one(c, "SELECT MAX(ts) FROM audit_log WHERE source IS NOT NULL") or (None,))[0]
@@ -1196,6 +1198,10 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
             {c: r[c] for c in self._USAGE_COLS} for r in self._conn.execute(
                 f"SELECT {', '.join(self._USAGE_COLS)} FROM "
                 f"(SELECT * FROM llm_usage ORDER BY id DESC LIMIT ?) ORDER BY id ASC", (limit,))], "llm_usage")]
+
+    def models_run(self, node_id: str, stage: str, since: str) -> list[str]:
+        return [r[0] for r in self._conn.execute(_MODELS_RUN.format(" AND node_id = ? AND stage = ? AND ts >= ?"),
+                                                 (node_id, stage, since))]
 
     # === Audit log (Thm 11/Inv-7): APPEND-ONLY — insert + full ordered read, no update/delete path ===
 

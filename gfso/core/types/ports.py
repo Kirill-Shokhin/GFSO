@@ -274,6 +274,16 @@ class StoragePort(ABC):
         """The recorded model calls, oldest-first."""
         return []
 
+    def models_run(self, node_id: str, stage: str, since: str) -> list[str]:
+        """The models `stage`'s calls booked to the node since `since` (a row's `ts`) ran on, costliest first — a refusal,
+        which spends nothing, names none."""
+        cost: dict = {}
+        for r in self.get_usage(10 ** 9):
+            if r["node_id"] == node_id and r["stage"] == stage and r["ts"] >= since and r["model"] and any(
+                    (r.get(k) or 0) > 0 for k in ("cost_usd", "input_tokens", "output_tokens", "cache_input_tokens")):
+                cost[r["model"]] = cost.get(r["model"], 0) + (r.get("cost_usd") or 0)
+        return sorted(cost, key=lambda m: (-cost[m], m))
+
 
 #: the place a stop names where this host refused what it was asked to start (`ExecutionPort.agents_refused`)
 THIS_HOST = "this host"
