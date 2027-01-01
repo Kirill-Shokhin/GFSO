@@ -161,6 +161,11 @@ of it, and the go refuses it until a note has it mended or gives it up.
 round gave no answer: what the readings that did answer demanded stands open by name, nothing was released on the
 rest, and the go is held until a round reads it whole.
 
+Where a round takes out a part that a criterion's `depends_on` names, the criterion names that part again only where it is given back
+under its id, or the one part that holds its whole text word for word, with the seam to it; otherwise it stands in its part with its words
+and checks, naming none (`gfso/decompose/producers.py`). `semantic_findings` then has a line for it, `[reported, not gating — a dependency]
+criterion <c> of <part> read the result of <gone>, …`: it holds nothing and nobody owes it an answer; the next round is shown it.
+
 An entry of `undecided_obligations` names its `sentence` too: one of a note starts with `note`. A file without these
 fields (an earlier build's) is read as before; its next note reads the goal with it, once.
 

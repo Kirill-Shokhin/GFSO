@@ -28,6 +28,7 @@ from gfso.core.graph.review import at_contact, undecided_line
 from gfso.decompose.build import build_graph_live
 from gfso.decompose.extract import extract_spec
 from gfso.decompose.goal_cuts import NOT_READ, UNADMITTED, GoalCuts
+from gfso.decompose.producers import reported, with_producers
 from gfso.engine import Engine
 from gfso.llm import llm_factory
 
@@ -58,12 +59,13 @@ def author(request: str, model: str, executor: str = "", depth: int = 1, review_
                                             llm=llm, progress=back, executor=executor, pins=pins, cuts=cuts, goal=goal)
             spec = extract_spec(e, str(res.root_id))
             _decompose.heard_again(e, res.root_id, request, llm, cuts, spec, back)
+            spec, lost = _produced(e, request, spec, cuts)
     except _decompose.Unadmitted as no:
         return unbuilt(request, no, model, executor, back)
     runner.keep_clauses_read(e, TaskId(str(res.root_id)), goal.clauses_read())
     review = _review(e, res.root_id, review_model or model, execution, ledger, beyond=beyond_said(spec, request, cuts=cuts),
                      pins=pins.review(spec), cuts=cuts)
-    review = _answered_at_the_goal(review, goal, spec, review_model or model, execution, ledger)
+    review = _with_reported(_answered_at_the_goal(review, goal, spec, review_model or model, execution, ledger), lost)
     return artifact.render(request, spec, _with_goal(cuts.into(back.into(review, spec), spec), goal, spec), executor=executor)
 
 
@@ -72,13 +74,15 @@ def unbuilt(request: str, no: "_decompose.Unadmitted", model: str, executor: str
     """The plan file of a plan nothing was built of, `no`: written from the plan itself, every part and mapping of it, its kept
     criterion with the check that was tried. No review was made of it, and the file says so; `review`, the file's before it:
     what it left open and what it read of the person's words stand, and so does each sentence kept in a part."""
-    spec, was, cuts = artifact.filed(no.spec), review or {}, no.cuts.settled(no.spec)
+    was, cuts = review or {}, no.cuts.settled(no.spec)
+    spec, lost = with_producers(artifact.filed(no.spec), cuts)
     still = [{"criterion": f["criterion"], "verdict": f["verdict"], "why": f["why"]} for f in no.goal.findings]
     owed = cuts.with_kept(ROOT_ID, cuts.held(ROOT_ID), [], list(was.get("undecided_obligations") or ()))
     said = {"by": model, NOT_READ: UNADMITTED, **{k: was[k] for k in _READING_KEYS if k in was}, **({"undecided_obligations": owed} if owed else {}),
             **({"criteria_verdicts": still} if still else {}),
             **({"semantic_covered": False, "semantic_findings": "\n".join(filter(None, [
                 _found(still), *map(undecided_line, cuts.held(ROOT_ID))]))} if still or cuts.kept else {})}
+    said = _with_reported(said, lost)
     return artifact.render(request, spec, _with_goal(cuts.into(back.into(said, spec) if back else said, spec), no.goal, spec), notes, executor)
 
 
@@ -146,6 +150,8 @@ def _refined(p: dict, note: str, notes: list, goal: GoalCuts, model: str, review
         "\n\n# OBLIGATIONS OF THE GOAL NO PINNED CHECK DECIDES (the plan's review)\nA pinned check closes each: on "
         "the criterion that already states the clause — the root's, or that of the part that builds it; a new root "
         "criterion only where none states it.\n" + "\n".join(open_) if open_ else "") + cuts.to_answer() + (
+        "\n\n# REPORTED (the plan's review): what a dependency carries; nothing is owed for it\n" + "\n".join(lost)
+        if (lost := reported(p["review"])) else "") + (
         "\n\n# READ AT CONTACT (the plan's review): nothing is owed for what it says of these — the customer judges "
         "them on the result\n" + "\n".join(f"- {x}" for x in told) if (told := at_contact(p["review"]).get("at_contact")) else "")
     with _booked(ledger, llm):
@@ -157,6 +163,7 @@ def _refined(p: dict, note: str, notes: list, goal: GoalCuts, model: str, review
     with _booked(ledger, llm):
         _decompose.heard_again(e, rid, p["goal"], llm, cuts, after, back)
         _decompose.unasked_again(e, rid, p["goal"], llm, noted, goal)
+    after, lost = _produced(e, p["goal"], after, cuts)
     runner.keep_clauses_read(e, TaskId(str(rid)), goal.clauses_read())
     pinned = pins.review(after)
     # …said as what it is: one round read the note TOGETHER with the review's open findings, so a change is the round's,
@@ -168,7 +175,7 @@ def _refined(p: dict, note: str, notes: list, goal: GoalCuts, model: str, review
         f"given up by the person's note, holding the go no more: «{x}»" for part, x in cuts.ended_by_him if not cuts.holds(part, x)]
     review = _review(e, rid, review_model, execution, ledger, pinned,
                      beyond_said(after, p["goal"] + "\n\n" + noted, before, p["review"].get(BEYOND) or (), cuts), cuts)
-    review = _answered_at_the_goal(review, goal, after, review_model, execution, ledger)
+    review = _with_reported(_answered_at_the_goal(review, goal, after, review_model, execution, ledger), lost)
     if left := unrepaired(before, after, [c for c, v in gaps.items() if v["verdict"] == "insufficient"],
                           {f["criterion"] for f in goal.ended}):
         wider = [c["name"] for c in after.get("root_criteria") or () if c["name"] not in _crits(_parts(before)[ROOT_ID])]
@@ -186,6 +193,20 @@ def _refined(p: dict, note: str, notes: list, goal: GoalCuts, model: str, review
                       + ". The note is not spent: refine again with it (a sharper wording, or a stronger `model`)")
     return artifact.render(p["goal"], after, _with_goal(cuts.into(back.into(review, after), after), goal, after),
                            _told(p["notes"], notes, note, model, answer + [f"open: {x}" for x in problems]), p["executor"])
+
+
+def _produced(e: Engine, goal: str, spec: dict, cuts: "_decompose.Cuts") -> tuple[dict, list[str]]:
+    """`with_producers` of the plan `spec` the rounds left in `e`, which is built again where that changed it: the review reads the
+    plan the file holds."""
+    now, lost = with_producers(spec, cuts)
+    if now != spec:
+        build_graph_live(now, goal, e, root_id=ROOT_ID, assignee=agent_id())
+    return now, lost
+
+
+def _with_reported(review: dict, lines: list[str]) -> dict:
+    """`review` with `lines` among what it says, holding nothing."""
+    return {**review, "semantic_findings": "\n".join(filter(None, [review.get("semantic_findings"), *lines]))} if lines else review
 
 
 def _the_plans_own(p: dict) -> list[str]:

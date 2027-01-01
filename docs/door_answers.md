@@ -530,7 +530,7 @@ A note's round that took a check out of the goal, its plan past what one answer 
 
 ```answer plan_cut
 say: Write to the person now, before any other call: it splits into core, io; the review left 0 thing(s) the goal asks undecided; and any decision in the file they never asked for. Tell them what a repair cut from the goal's criteria (goal_cuts): «counts» was changed, no longer checked: a table whose columns do not line up; a note can ask for one back. Its review could not be had, so the go is held until that is answered: `refine_plan(plan=path, note='read it again')`, then read the new file; or the person answers it on the go they give.
-plan · <data>/plans/36252aadfcc5.gfso · parts 2
+plan · <data>/plans/48fd215571cf.gfso · parts 2
 cut from the goal: counts · no longer checked: a table whose columns do not line up
 before: counts match wc
 - pinned check — make && ./wc2 {inputs}/a.c behaves: `make && ./wc2 {inputs}/a.c` → expect (the whole output): 1 3 29 (`{inputs}` = 1 file(s) pinned with this probe: a.c@9e91b35b)

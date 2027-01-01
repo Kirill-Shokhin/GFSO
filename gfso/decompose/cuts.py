@@ -31,6 +31,12 @@ def _keys(text) -> list:
     return [as_demanded(s) for s, _ in pieces_of(str(text or ""))[1]]
 
 
+def stands_whole(text: str, within: str) -> bool:
+    """Whether every sentence of `text`, and it has one, is a sentence of `within`."""
+    had = _keys(text)
+    return bool(had) and set(had) <= set(_keys(within))
+
+
 def parts_by_id(spec: dict) -> dict:
     """{(id, which of that id): part} of a spec, in order."""
     seen, out = Counter(), {}
@@ -161,6 +167,7 @@ class Cuts:
         self.ended_by_him: list = []                    # …(part, sentence) whose finding his notes ended in these rounds
         self._asked: set = set()                        # …the kept sentences these rounds put to his words,
         self._stands: set = set()                       # …and those whose record stands on a silence about his note
+        self.began: dict | None = None                  # …the plan these rounds first took a step from
 
     def since(self, part: str, key: str, request: str) -> list:
         """The notes of his that came after the answer that keeps the sentence."""
@@ -246,7 +253,7 @@ class Cuts:
         """The parts of the plan `was` that `now` has not are gone, as they last stood: what left with them is asked once, over
         the plan the rounds leave (`left_with`). `now` is what one step made of `was`: a repair, a fold, or the build — a split the
         admission refuses is not built, and no repair took its parts out."""
-        there = parts_by_id(now)
+        self.began, there = self.began or was, parts_by_id(now)
         for at, k in parts_by_id(was).items():
             if at not in there:
                 self.gone[at] = {"id": at[0], "name": str(k.get("name") or at[0]), "description": str(k.get("description") or ""),
