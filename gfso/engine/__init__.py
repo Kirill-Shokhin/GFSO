@@ -854,6 +854,59 @@ class Engine:
         his = self.system_moves_for(party) or str(party) in PERSONS_NAMES or str(party) in _in_chat_names(self._graph)
         return signs_as(party, who) or str(who) in PERSONS_NAMES and his
 
+    def held_by_another(self, node) -> Optional[str]:
+        """The refusal of the caller's go on the goal `node`, not standing, while another party holds a go for its review,
+        whatever id either names — a project has one root (§15.2) — : the goal is that party's until he lands it, gives
+        another go or takes it back (§12.13: every state's owner has a move) —, or None. It names the caller's own move
+        meanwhile (§12.16 (ii)). None for a call no door served: it is signed by no party apart from the act's own
+        (`signer`)."""
+        who = caller_id()
+        theirs = [(at, rec) for at in self.drafts.ids() if (rec := self.drafts.kept_as(at))["kind"] == ROOT_DRAFT
+                  and not signs_as(rec["party"], who)]
+        if not theirs or CALLER.get() is None:
+            return None
+        at, rec = theirs[0]
+        file = self.authorings.kept_record(rec["node"]).get("build", {}).get("plan")
+        writes = f"`refine_plan(plan={file}, note=<what it must mend>)`" if file else "`plan(request=<the goal>)`"
+        return (f"the goal on {rec['node']} is {rec['party']}'s: his go{f' on the plan {file}' if file else ''} is held for its "
+                f"review and stands as it was; no other party's go takes its place"
+                + (f", on {node} no more than there: a project has one root" if str(node) != rec["node"] else "")
+                + f". It ends by his moves: its findings answered and the go landed, his go on a repaired plan, or "
+                  f"`auto_decompose(root_id='{rec['node']}', withdraw=true)`. " + (
+                    f"You {'answer for him' if self.answers_for(rec['party'], who) else 'accept this goal'}, so that last is "
+                    f"yours too, and then this go again" if self.takes_back(at, who)
+                    else f"Yours meanwhile: {writes} writes a plan file for his go"))
+
+    def takes_back(self, at: str, who) -> bool:
+        """May `who` withdraw the act held as `at` — its party, or his person (`answers_for`); and, of a go, whoever signs as
+        the goal's issuer it lands under, named in the act or recorded at the go: a goal's closing is its issuer's (§10.1,
+        §12.5), and of the act no more is his."""
+        rec = self.drafts.kept_as(at)
+        if self.answers_for(rec["party"], who):
+            return True
+        if rec["kind"] != ROOT_DRAFT:
+            return False
+        with self.drafts.at(at):
+            issuer = self.draft(rec["node"])[2].get("issuer") or self._storage.get_setting(root_issuer_key(TaskId(rec["node"])))
+        return bool(issuer) and signs_as(issuer, who)
+
+    def or_taken_back(self, node, who) -> str:
+        """What a refusal over the act held on `node` adds for `who` where that act is not his but he may take it back
+        (`takes_back`): that move."""
+        at = self.drafts.held(node)
+        return (f". You accept this goal: `auto_decompose(root_id='{node}', withdraw=true)` takes the go back, nothing of it "
+                f"issued" if at is not None and not self.answers_for(self.drafts.kept_as(at)["party"], who)
+                and self.takes_back(at, who) else "")
+
+    def replace_the_held_go(self, node, file: str) -> None:
+        """The go the caller holds on the goal `node` let go for his new one, on the plan file `file` — no other party's is
+        held there (`held_by_another`) —: its exit on the record and the feed, as a withdrawal's."""
+        for at in self.drafts.ids(node):
+            if self.drafts.kept_as(at)["kind"] == ROOT_DRAFT:
+                self.drafts.drop(at, f"replaced by its author's go on {file}: nothing of it was issued")
+                self.emit_info("admission", f"{node}: the go held as {at} is replaced by {caller_id()}'s go on {file}: nothing of "
+                                            f"it was issued")
+
     def _packet_over_its_review(self, sd: SignalData, t: Optional[Task]) -> None:
         """A signal at the bar, whoever sends it (`_over_its_review`): a root's packet — its creation, or a version that
         changes its goal or a criterion (`reads_less`), by ASSIGN or ACCEPT_CHALLENGE (§12.16) —; below a root, one that
@@ -920,14 +973,17 @@ class Engine:
 
     def _root_over_its_review(self, task_id, spec: Spec, assignee, poser, **act) -> None:
         """A root's creation at the bar, kept as posed — with the split it is posed with. Landed where it is held, it stays
-        its poser's: another's landing neither takes it over nor lands it."""
+        its poser's: another's landing neither takes it over nor lands it, and another's creation is refused while it is
+        held (`held_by_another`)."""
         if self._graph.get_task(task_id) is None:
             split, held = _POSED_WITH.get(), self.drafts.kept_as(self.drafts.pinned(task_id, ROOT_DRAFT)).get("party")
             who, signs = self.signer(held or poser)       # …whose it is: the goal's, before it has a holder
             if held and not signs:
-                raise ValueError(self._not_his(ROOT_DRAFT, task_id, held, who))
+                raise ValueError(self._not_his(ROOT_DRAFT, task_id, held, who) + self.or_taken_back(task_id, who))
             by = str(held or who)
             with self._splits:
+                if not held and (why := self.held_by_another(task_id)):
+                    raise ValueError(why)
                 self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), {**act, **(
                     {"split": split} if split else {})}, None), _root_key(self._graph, task_id, spec, split=split), by, by=by)
 
@@ -1805,13 +1861,8 @@ class Engine:
         if (other := self._named_by_another(node_id, criterion, kept)) is not None:
             with self.drafts.at(other):
                 return self._disputed(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
-        party = self.whose_finding(node_id, criterion) if kept else node.assignee
-        if not self.answers_for(party, agent):
-            raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
-        if criterion == NO_VERDICT and (party_kind(self._graph, str(agent), self.workforce.roster()) == "machine"
-                                        or self.workforce.is_system_executor(str(agent))):
-            raise ValueError(f"a review that could not be had is answered EXPLORE by a person, never by a machine (§9.9): "
-                             f"'{agent}' is one — it is read again, or its person answers it")
+        if why_not := self.not_his_answer(node_id, criterion, agent, self.whose_finding(node_id, criterion) if kept else node.assignee):
+            raise ValueError(why_not)
         # …a kept draft's review is the draft's record, apart from the split's as it stands (`review.draft_record_key`)
         where = TaskId(draft_record_key(kept)) if kept else node_id
         raw = self._storage.get_critique(where)
@@ -1998,6 +2049,18 @@ class Engine:
         own = {undecided_key(g) for g in self.drafts_review(node_id).get("undecided_obligations") or () if not g.get("part")}
         return str(args[2]) if kind == ROOT_DRAFT and act.get("split") and criterion not in own else self.drafts.record(
             node_id)["party"]
+
+    def not_his_answer(self, node_id, criterion: str, agent, party=None) -> Optional[str]:
+        """Why `agent` may not answer the finding `criterion`, `party`'s — of the act held on `node_id` where none is named
+        (`whose_finding`) —, or None: what refuses his dispute, and what a held step names him no answer by."""
+        party = party or self.whose_finding(node_id, criterion)
+        if not self.answers_for(party, agent):
+            return f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither" + self.or_taken_back(node_id, agent)
+        if criterion == NO_VERDICT and (party_kind(self._graph, str(agent), self.workforce.roster()) == "machine"
+                                        or self.workforce.is_system_executor(str(agent))):
+            return (f"a review that could not be had is answered EXPLORE by a person, never by a machine (§9.9): "
+                    f"'{agent}' is one — it is read again, or its person answers it")
+        return None
 
     def _named_by_another(self, node_id, criterion: str, kept: Optional[str]) -> Optional[str]:
         """Another draft kept on the node whose review names the finding, where the one a call is at does not."""
@@ -3810,23 +3873,27 @@ class Engine:
         return d[0]
 
     def withdraw_a_draft(self, node_id) -> str:
-        """The act the caller holds on `node_id` — his own, or his machine's (`answers_for`) — taken back by him: nothing
-        of it installed, its exit on the record and the feed, an authoring kept for it with it (§12.16 (ii): his own
-        state, his own move). No one else's act lets go what a party holds."""
+        """The act the caller holds on `node_id` — his own, or his machine's (`answers_for`) —, or a go held on a goal he
+        accepts (`takes_back`), taken back by him: nothing of it installed, its exit on the record and the feed, whose it
+        was said where it was not his, an authoring kept for it with it (§12.16 (ii): his own state, his own move). No one
+        else's act lets go what a party holds."""
         me = caller_id()
-        his = lambda at: self.answers_for(self.drafts.kept_as(at)["party"], me)
         with self._splits:
-            at = next(filter(his, self.drafts.ids(node_id)), None)
+            at = next((i for i in self.drafts.ids(node_id) if self.takes_back(i, me)), None)
             if at is None:
                 raise ValueError(f"no act of {me}'s is held on {node_id}: an act held there is withdrawn only by whoever "
-                                 f"answers for it" if self.drafts.ids(node_id) else f"no act is held on {node_id}")
-            kind = self.drafts.kept_as(at)["kind"]
-            self.drafts.drop(at, "withdrawn by its author: nothing of it was issued", me)
+                                 f"answers for it, or accepts the goal it poses" if self.drafts.ids(node_id)
+                                 else f"no act is held on {node_id}")
+            kind, party = (self.drafts.kept_as(at)[k] for k in ("kind", "party"))
+            whose = "" if self.answers_for(party, me) else f", who accepts the goal: the go was {party}'s"
+            self.drafts.drop(at, f"withdrawn by {me}{whose}; nothing of it was issued" if whose else
+                             "withdrawn by its author: nothing of it was issued", me)
             by = self.authorings.kept_record(node_id).get("by")
-            if kind != VERSION_DRAFT and by and self.answers_for(by, me):    # …the authoring that makes it again goes too
+            # …the authoring that makes it again goes too
+            if kind != VERSION_DRAFT and by and (self.answers_for(by, me) or by == party):
                 self.authorings.landed(node_id)
-                self.drop_the_gos_words(node_id)
-        self.emit_info("admission", f"{node_id}: {kind} held as {at} withdrawn by {me}: nothing of it was issued")
+                self.heard_back(node_id)        # …and with it the words and the acceptor its go recorded
+        self.emit_info("admission", f"{node_id}: {kind} held as {at} withdrawn by {me}{whose}: nothing of it was issued")
         return kind
 
     def drafts_review(self, node_id, stale: bool = False) -> dict:

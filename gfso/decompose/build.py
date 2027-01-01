@@ -140,13 +140,15 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
             repaired, spec = repaired or said is not spec, said
 
 
-def authoring(engine: Engine, request: str, root_id, **build):
+def authoring(engine: Engine, request: str, root_id, plan: Optional[str] = None, **build):
     """(`act`, `keep`) of an authoring's landing (`land`): `build_graph_live` of its spec, and the authoring kept for
-    its landing to be made again (`Authorings.kept`), with the held act its landing is at, where one is (`Drafts.pick`)."""
+    its landing to be made again (`Authorings.kept`), with the held act its landing is at, where one is (`Drafts.pick`),
+    and the plan file its go was given on (`plan`)."""
     def keep(spec, refused=""):
         """The authoring kept, and the act it left held."""
         at = engine.drafts.pick(root_id)
-        engine.authorings.keep(root_id, spec, request, build, caller_id(), refused, at and engine.drafts.stamp(at))
+        engine.authorings.keep(root_id, spec, request, {**build, **({"plan": plan} if plan else {})}, caller_id(), refused,
+                               at and engine.drafts.stamp(at))
     return lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build), keep
 
 

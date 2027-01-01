@@ -695,6 +695,14 @@ pg_n4 · a split's admission · awaits answers to 1 · until MM-DD hh:mm
 pg_n3 · a split's admission · awaits review · until MM-DD hh:mm
 ```
 
+A go held for its review is a step of whoever moves it, `mine` where that is the reader: whoever gave it has its landing
+once answered, and, where the answers are another's, the go given again on the plan repaired or its withdrawal; whoever
+the answers are his has those. Where it is not the reader's (`mine: false`), the moves it lists are those of the party it
+names (`performed_by`): of the reader the door takes the review, and the rest only where he answers for that party.
+Whoever accepts the goal may take back a go another party gave on it (`auto_decompose(root_id=…, withdraw=true)`), and
+nothing else of that go is his. Read as data (`POST /api/run/next_steps`), a step of a go given on a plan file names that
+file, `plan`, as its page does (`GET /api/plan`, `path`): `C:\work\gfso\data\plans\b6eaaf4113f9.gfso`.
+
 A node's statement is its own read (`get_task(task_id=…, section=spec)`), never the frontier's.
 
 The graph (`get_graph`) is its nodes in a part's form with what lies beneath each, and its Dep edges. The flags

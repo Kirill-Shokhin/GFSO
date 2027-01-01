@@ -2137,14 +2137,46 @@ def awaits(read, left) -> str:
             else "review")
 
 
-def _lifts(engine: Engine, node: str, land: Optional[dict] = None) -> dict:
-    """What lifts the act held on `node`: its review, the answers it takes, and how it lands once answered."""
+def _asked(engine: Engine, node: str) -> list:
+    """What the act held on `node` waits to have answered: its findings open, or that its review could not be had."""
     left = engine.open_l2_findings(TaskId(node))
-    unheard = [NO_VERDICT] if left is None and engine.drafts_review(node) else []      # …a review that could not be had
+    return left or ([NO_VERDICT] if left is None and engine.drafts_review(node) else [])
+
+
+def _his_to_answer(engine: Engine, node: str, who) -> list:
+    """What of it (`_asked`) the door takes `who`'s answer to (`Engine.not_his_answer`)."""
+    return [k for k in _asked(engine, node) if engine.not_his_answer(node, k, who) is None]
+
+
+def _lifts(engine: Engine, node: str, land: Optional[dict] = None, who=None) -> dict:
+    """What lifts the act held on `node`, each move one the door takes of `who` (the caller, where none is named): its
+    review; the answers that are his; and, where the act is his, its withdrawal and its landing once answered — or, an
+    answer being another's, his go given again on the plan repaired, in its place."""
+    who, asked = who or caller_id(), _asked(engine, node)
+    his, party = _his_to_answer(engine, node, who), engine.drafts.record(node).get("party")
+    holds = party is None or engine.answers_for(party, who)
     return {"review": {"verb": "review_decomposition", "task_id": node, "draft": True},
-            "answer": {"verb": "dispute_finding", "task_id": node, "criterion": left or unheard, "draft": True},
-            "land": land or {"verb": "auto_decompose", "root_id": node, "land": True},
-            "withdraw": {"verb": "auto_decompose", "root_id": node, "withdraw": True}}
+            **({"answer": {"verb": "dispute_finding", "task_id": node, "criterion": his, "draft": True}} if his or not asked else {}),
+            **({} if not holds else {"land": land or {"verb": "auto_decompose", "root_id": node, "land": True}} if his == asked
+               else _given_again(engine, node)),
+            **({"withdraw": {"verb": "auto_decompose", "root_id": node, "withdraw": True}} if holds else {})}
+
+
+def _given_again(engine: Engine, node: str) -> dict:
+    """The go held on `node` as its giver gives it again on a repaired plan, its holder and its acceptor as he named them."""
+    build, acceptor = engine.authorings.kept_record(node).get("build"), engine.graph.setting(root_issuer_key(TaskId(node)))
+    if not build:
+        return {}
+    plan = {"plan": "<the repaired plan's file>"} if build.get("plan") else {
+        "request": "<the goal>", "spec": "<the plan repaired>", "open_plan": not build.get("closed")}
+    named = {} if engine.graph.get_task(TaskId(node)) is not None else {"assignee": build.get("assignee"), **(
+        {"issuer": acceptor} if acceptor else {})}
+    return {"again": {"verb": "auto_decompose", "root_id": node, **plan, **named}}
+
+
+def advancing(lifts: dict, awaits: str) -> dict:
+    """The lift of `lifts` that advances an act awaiting `awaits` — the one its wait names, where it is among them."""
+    return lifts.get(ADVANCES.get(awaits.split()[0], "review")) or lifts.get("again") or lifts["review"]
 
 
 def _deadline(raw, graph=None):
@@ -3832,10 +3864,11 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
             working.append(_under_way(node, t, "has its plan written and kept"))
             continue
         by = rec["by"] if t is None or rec["build"].get("closed") else persons_over(t.assignee)
-        bound = t.deadline if t is not None else datetime.fromisoformat(rec["until"])
+        bound, file = t.deadline if t is not None else datetime.fromisoformat(rec["until"]), rec["build"].get("plan")
         with engine.drafts.read(node, True):
             steps.append(_held_step(engine, node, by, me, said("KEPT", id=node), "LANDS_KEPT", bound,
-                                    rec.get("refused", ""), assignee=rec["build"].get("assignee"), name=rec["request"][:80]))
+                                    rec.get("refused", ""), assignee=rec["build"].get("assignee"), name=rec["request"][:80],
+                                    **({"plan": file} if file else {})))
     for at in engine.drafts.ids():
         with engine.drafts.at(at):
             node = engine.drafts.node_of(at)
@@ -3865,9 +3898,33 @@ def _under_way(node: str, t, what: str) -> dict:
             "why": f"{what} — the system reads its review and answers it"}
 
 
+def _whose_step(engine: Engine, node: str, poser, me: str) -> str:
+    """Whose the step of what is held on `node` is, as `me` reads it: its poser's — who may always take it back — to
+    himself, and to all where every answer is his; else one's whose an answer is, the reader where he is one."""
+    asked, his = _asked(engine, node), _his_to_answer(engine, node, poser)
+    if str(poser) == me or his == asked:
+        return str(poser)
+    if _his_to_answer(engine, node, me):
+        return me
+    whose = engine.whose_finding(node, next(k for k in asked if k not in his))
+    return str(persons_over(SYSTEM) if engine.system_moves_for(whose) else whose)
+
+
+def _not_all_his(engine: Engine, node: str, by: str, poser, lifts: dict) -> str:
+    """What a held step tells `by` where the answers are not all its poser's: the findings that are his, or whose they
+    are, and his own move with the act — to give it again or take it back —, or whose its landing is."""
+    his, asked, call = _his_to_answer(engine, node, by), _asked(engine, node), f"get_review(task_id={node})"
+    out = said("YOURS_TO_ANSWER", id=node, **listing("; ".join(his), his, call)) if his else said(
+        "THEIRS_TO_ANSWER", whose=_whose_step(engine, node, poser, ""), **listing("; ".join(asked), asked, call))
+    if asked == [NO_VERDICT]:
+        out = said("REVIEW_UNHAD", cause=engine.drafts_review(node).get("cause"), again=lift_call(lifts["review"])) + out
+    return out + (said("GIVEN_AGAIN", go=lift_call(lifts["again"]), withdraw=lift_call(lifts["withdraw"])) if "again" in lifts
+                  else "Once answered," + said("LANDS_SENT", id=node) if "withdraw" in lifts else said("THEN_ITS_POSER", poser=poser))
+
+
 def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, refused: str = "", **more) -> dict:
     """The step of what is kept on `node` for its review: what it is (`what`), what of it is missing, and how each is
-    lifted — its landing said by the template `lands`."""
+    lifted — its landing said by the template `lands`. `by` gave it: whose the step is, its reader's (`_whose_step`)."""
     t, left = engine.graph.get_task(TaskId(node)), engine.open_l2_findings(TaskId(node))
     read = engine.drafts_review(node)
     why = asked_again(read, left)
@@ -3879,14 +3936,17 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
                f"again, or answer "
                f"`dispute_finding(task_id={node}, criterion={NO_VERDICT!r}, why=<why>, draft=true)`: contact decides (§9.9); then" if read else
                said("REVIEW_UNREAD", id=node))
-    until = bound and on_the_wall(engine.graph, bound)
+    until, poser = bound and on_the_wall(engine.graph, bound), by
+    by = poser if refused else _whose_step(engine, node, poser, me)
+    lifts = _lifts(engine, node, who=by)
+    how = missing + said(lands, id=node) if "land" in lifts or refused else _not_all_his(engine, node, by, poser, lifts)
     return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,
             "action": Action.CHECK_PLAN.value, "assignee": str(t.assignee) if t is not None else None, "criteria": [],
             "performed_by": str(by), "mine": str(by) == me, "persons": not engine.workforce.is_system_executor(str(by)),
-            "parallel_ok": False, "open_findings": left or [], "lifts": (lifts := _lifts(engine, node)),
-            "call": lifts[ADVANCES.get((aw := "a new plan" if refused else awaits(read, left)).split()[0], "review")],
+            "parallel_ok": False, "open_findings": left or [], "lifts": lifts,
+            "call": advancing(lifts, aw := "a new plan" if refused else awaits(read, left)),
             "awaits": aw, "until": until and until.isoformat(timespec="minutes"),
-            "directive": what + missing + said(lands, id=node)
+            "directive": what + how
                          + (said("UNTIL", until=until.isoformat(timespec="minutes")) if until else ""), **more}
 
 

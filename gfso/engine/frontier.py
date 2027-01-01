@@ -115,6 +115,15 @@ SAYS = {
     "KEPT": "THE PLAN OF '{id}' IS WRITTEN AND KEPT, nothing of it issued: ",
     "REVIEW_UNANSWERED": "unanswered in its review: {listed}. Answer each with your reason — `dispute_finding(task_id={id}, "
                          "criterion=<key>, why=<why>, draft=true)` —, or send the act again repaired; then",
+    # …and where the answers are not all its poser's: each reader told his own moves, none the door refuses him
+    "YOURS_TO_ANSWER": "unanswered in its review, yours to answer: {listed}. Answer each with your reason — "
+                       "`dispute_finding(task_id={id}, criterion=<key>, why=<why>, draft=true)`. ",
+    "THEIRS_TO_ANSWER": "open in its review, {whose}'s to answer: {listed}. ",
+    "REVIEW_UNHAD": "its review could not be had ({cause}): `{again}` reads it again, or it is answered EXPLORE, contact "
+                    "deciding (§9.9) — ",
+    "GIVEN_AGAIN": "Your go is yours to give again on the plan repaired, in place of this one — `{go}` — or to take back, "
+                   "nothing of it issued: `{withdraw}`.",
+    "THEN_ITS_POSER": "Then {poser}, whose act it is, lands it.",
     "REVIEW_UNREAD": "no review has read it. Run `review_decomposition(task_id={id}, draft=true)`, answer what it names, then",
     "LANDS_SENT": " `auto_decompose(root_id='{id}', land=true)` makes it as it was sent; `withdraw=true` takes it back, "
                   "nothing of it issued.",

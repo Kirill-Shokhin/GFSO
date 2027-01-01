@@ -615,7 +615,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent,
     whatever authoring the node keeps.
     `withdraw=true` takes back the act he holds on `root_id` — and the authoring kept for it —, nothing of it issued: its
-    exit is on the record (`get_review` → `drafts_ended`) and the feed; no one else's act lets go what a party holds."""
+    exit is on the record (`get_review` → `drafts_ended`) and the feed; a go held on a goal he accepts he may take back too,
+    whoever gave it, the record saying whose it was; no one else's act lets go what a party holds."""
     if writing or land or withdraw:
         return (_by_handle(writing, engine.project_name) if writing else _the_held_act_withdrawn(engine, root_id)
                 if withdraw else _the_kept_authoring_lands(engine, root_id))
@@ -658,9 +659,10 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              # against, so the seams move with the model rather than with a number we set
                              executor=engine.workforce.executor_session(executor or assignee),
                              review=review, answer=answer, whole=whole,
-                             go=lambda s: pinned.update(checks_over_the_base(engine, s, root_id,
-                                                                                  planner if systems else None)),
-                             pins=None if spec is not None else _decompose.PinsOnTheBase(turns_execution(engine)), goal=_the_goals_record(plan, spec))
+                             go=lambda s: (pinned.update(checks_over_the_base(engine, s, root_id, planner if systems else None)),
+                                           _replaces_the_held(engine, root_id, plan)),
+                             pins=None if spec is not None else _decompose.PinsOnTheBase(turns_execution(engine)), goal=_the_goals_record(plan, spec),
+                             plan=_the_kept_file(plan))
     except (NoPlan, Unadmitted, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
         return _not_landed(engine, root_id, no, request, model, executor or assignee)
     finally:
@@ -731,6 +733,11 @@ def _the_goals_record(plan: Optional[str], spec: Optional[dict]) -> GoalCuts:
         return GoalCuts()
     p = _artifact.parse(_planning.text_of(plan))
     return GoalCuts(p["review"], _planning.notes_of(p["notes"]), spec)
+
+
+def _the_kept_file(plan: Optional[str]) -> Optional[str]:
+    """The path a plan file's text is kept under (`planning.kept`), the one its page names it by; None for no file."""
+    return None if plan is None else str(_planning.kept(_planning.text_of(plan)))
 
 
 def _handed_as_a_file(engine: Engine, request: str, no: Unadmitted, model: str, executor) -> dict:
@@ -865,6 +872,16 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
         return (_the_files_review(plan, beyond, dispute.strip(), joined),
                 _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
     return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee, spec is None), None, False
+
+
+def _replaces_the_held(engine: Engine, root_id, plan: Optional[str]) -> None:
+    """The go its giver holds on `root_id` let go for this one (`Engine.replace_the_held_go`), its new checks run, where
+    `plan` is another file than the held one, of the system's planner's, whose own review leaves nothing open: what was
+    found in the held plan is no finding of this one. The same file sent again, or one with a finding of its own, answers
+    what stands open."""
+    if plan is not None and reviewed(plan) and not holds_the_go(plan, engine.graph) and (file := _the_kept_file(plan)) != (
+            engine.authorings.kept_record(root_id).get("build", {}).get("plan")):
+        engine.replace_the_held_go(root_id, file)
 
 
 def _the_persons(engine: Engine, node: str, spec):
@@ -1100,7 +1117,8 @@ def _the_held_act_lands(engine: Engine, node: str) -> dict:
         return {"refused": True, "error": f"nothing is kept on {node} to land — `auto_decompose` authors a plan"}
     party, me = engine.drafts.record(node)["party"], caller_id()
     if not engine.answers_for(party, me):
-        return {"refused": True, "error": f"the act held on {node} is {party}'s to land, or his person's, not {me}'s"}
+        return {"refused": True, "error": f"the act held on {node} is {party}'s to land, or his person's, not {me}'s"
+                                          + engine.or_taken_back(node, me)}
     try:
         said = _run_its_checks(engine, d, node)
         kind = engine.land_a_draft(node)
@@ -1307,7 +1325,9 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
     if not signed_by_the_person() and engine.goal_issuer(
             _the_goals_holder(engine, assignee, by_the_planner(plan, spec)), issuer) == PERSON:
         raise ValueError(_tools.not_the_persons_go("auto_decompose"))
-    return None
+    # …before a model is called, or the acceptor and the words kept for the held go are written over
+    why = engine.held_by_another(root_id)
+    return {"root_id": None, "subtasks": [], "refused": True, "error": why, "reason": why} if why else None
 
 
 def _the_goals_holder(engine: Engine, assignee: Optional[str], planners: bool) -> str:

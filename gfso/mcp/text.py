@@ -438,7 +438,7 @@ def advance(node, awaits: str, lifts: dict = None) -> str:
     lifts = lifts or {"review": {"verb": "review_decomposition", "task_id": node, "draft": True},
                       "answer": {"verb": "dispute_finding", "task_id": node, "criterion": [], "draft": True},
                       "land": {"verb": "auto_decompose", "root_id": node, "land": True}}
-    return TOOLS.lift_call(lifts[TOOLS.ADVANCES.get(awaits.split()[0], "review")])
+    return TOOLS.lift_call(TOOLS.advancing(lifts, awaits))
 
 
 def held(out: dict) -> Answer:
@@ -940,7 +940,9 @@ def _held_groups(d: Digest) -> list:
     its kinds counted, its earliest bound and the move that advances it (`advance`), said once."""
     by = defaultdict(list)
     for s in d.held:
-        by[advance("<id>", s.get("awaits") or "review")].append(s)
+        # …by the step's own lifts, for what it awaits may be another's to give
+        lifts = {k: {**v, "root_id" if "root_id" in v else "task_id": "<id>"} for k, v in (s.get("lifts") or {}).items()}
+        by[advance("<id>", s.get("awaits") or "review", lifts)].append(s)
     rows = []
     for how, ss in by.items():
         until = min((s["until"] for s in ss if s.get("until")), default=None)
