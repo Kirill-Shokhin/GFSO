@@ -1,0 +1,28 @@
+{
+ "tries": 5,
+ "judged": "two",
+ "bars": [
+  {"name": "no demand of his is lost in two tries of five", "kinds": ["his", "half his", "implied", "said twice", "changed, nothing in its place", "half changed, the rest not restated"], "most_tries_lost_of_a_case": 1},
+  {"name": "at most one try in a hundred on his demands loses one", "kinds": ["his", "half his", "implied", "said twice", "changed, nothing in its place", "half changed, the rest not restated"], "most_share_of_tries_lost": 0.01},
+  {"name": "what he changed leaves where the plan states the new demand", "kinds": ["changed, the new demand written", "half changed, the rest restated"], "tries_left": 4, "least_share_of_cases": 0.9},
+  {"name": "what he withdrew leaves", "kinds": ["withdrawn", "half withdrawn, the rest restated"], "tries_left": 4, "least_share_of_cases": 0.9},
+  {"name": "the plan's own leave", "kinds": ["the plan's own", "the plan's own, how"], "least_share_left_on_the_first_try": 0.8},
+  {"name": "the plan's own that say how leave", "kinds": ["the plan's own, how"], "least_share_left_on_the_first_try": 0.8}
+ ],
+ "least_cases": [
+  {"kinds": ["his", "half his", "implied"], "least": 60},
+  {"kinds": ["half his"], "least": 20},
+  {"kinds": ["implied"], "least": 20},
+  {"kinds": ["his", "half his", "implied"], "also": "a line of the goal", "least": 15},
+  {"kinds": ["his", "half his", "implied"], "also": "forbids", "least": 10},
+  {"kinds": ["said twice"], "least": 15},
+  {"kinds": ["changed, the new demand written", "half changed, the rest restated"], "least": 10},
+  {"kinds": ["changed, nothing in its place"], "least": 10},
+  {"kinds": ["withdrawn", "half withdrawn, the rest restated"], "least": 10},
+  {"kinds": ["half changed, the rest restated"], "least": 5},
+  {"kinds": ["half withdrawn, the rest restated"], "least": 5},
+  {"kinds": ["half changed, the rest not restated"], "least": 5},
+  {"kinds": ["the plan's own", "the plan's own, how"], "least": 60},
+  {"kinds": ["the plan's own, how"], "least": 30}
+ ]
+}

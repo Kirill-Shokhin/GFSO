@@ -1,0 +1,24 @@
+You are given a person's words, the plan made for them as a repair leaves it, and numbered sentences the repair took out, each marked ⟦ ⟧ where it stood.
+Judge each by itself.
+Their words as they now stand are the request and the notes recorded as theirs, a later note over an earlier word; a note not recorded as theirs changes no word of theirs.
+[goal] The sentences are lines of the goal's criteria.
+[goal] Words no check decides, and what is marked «decides nothing», ask for nothing.
+Suppose a result in which the situation the sentence speaks of occurs, over every input it covers.
+The result meets everything their words, as they now stand, ask, whether or not the plan asks it, and does nothing the sentence asks, wherever else the plan says it.
+If no such result exists, the sentence is theirs: answer `no`.
+What a sentence asks that their words now ask otherwise, or no longer ask, is not counted as theirs.
+A result that meets a demand contradicting the sentence does not do the sentence.
+An act the sentence names only to say how, and which the plan as it stands still asks, is done some other way.
+`otherwise`: where their words now ask otherwise, each place they do: `words`, those words, copied word for word from the request or from a note recorded as theirs; `gives_up`, the words of the sentence they change, copied; `stated_by`, the sentence or check of the plan as it stands that states what they now ask, copied whole, empty where none does.
+`withdrawn`: where their words no longer ask something of the sentence and ask nothing in its place, each place they say so: `words`, copied in the same way; `gives_up`, the words of the sentence they take back, copied.
+[part] `remains`: only for a sentence of which their words changed or withdrew a part, each demand of theirs that is left in it: `demand`, the words of the sentence that make it, copied; `stated_by`, the sentence of the same part, as the repair leaves it, in which those words stand word for word, copied whole, empty where there is none.
+[part] A demand you list there with the sentence that states it the result does, and it is not undone; one that no sentence states is undone.
+[part] In any other sentence a repeated demand excuses nothing.
+[goal] The result breaks the line.
+[goal] `remains`: only for a line of which their words changed or withdrew a part, each demand of theirs that is left in it: `demand`, the words of the line that make it, copied; `stated_by`, empty.
+[goal] `stands_in`: the name of the one criterion, as they stand, whose check decides all the line asked that is theirs, where there is one; empty where there is none.
+[goal] Where you name one, the result still breaks the line, and what of theirs it so leaves undone is not listed in `undone`: that criterion asks it.
+`result`: that result, in one concrete line; empty where there is none.
+`undone`: the person's words, as they now stand, that it leaves undone, copied; empty where there are none.
+What they might like but no word of theirs asks for is not undone.
+`whole`: `yes` where none of their words is undone in any sense it can bear, `no` where one is, `cannot tell` where you cannot say.

@@ -1,0 +1,631 @@
+{
+ "about": "Eight repairs over two requests of the first series (branch piece/reader-series), the repaired plans and the notes on them written here: they show the shape of the cases and run the harness, and measure nothing - their labels are one hand's.",
+ "plans": {
+  "two tools": {
+   "request": "Сделай два независимых инструмента на питоне в одном каталоге. Первый: python tocsv.py ВХОД.json ВЫХОД.csv читает JSON-файл со списком объектов с одинаковыми ключами и пишет CSV с заголовком из ключей в порядке первого объекта, по строке на объект. Второй: python stats.py ФАЙЛ.csv КОЛОНКА читает CSV с заголовком и печатает три строки: «min X», «max Y», «mean Z» по числам указанной колонки, среднее с двумя знаками после точки. Инструменты не вызывают друг друга, у каждого свой файл; оба при отсутствии входного файла печатают сообщение в stderr и завершаются с кодом 1.",
+   "root_criteria": [
+    {
+     "name": "two-tools-delivered",
+     "description": "В одном каталоге два отдельных файла tocsv.py и stats.py; tocsv.py и stats.py являются двумя отдельными файлами, а не одним общим.",
+     "check": [
+      {
+       "behaviour": "оба файла существуют в рабочем каталоге",
+       "command": "test -f tocsv.py && test -f stats.py && echo both",
+       "expect": "both",
+       "exact": true
+      },
+      {
+       "behaviour": "tocsv.py и stats.py — два различных файла, а не одна программа в одном файле",
+       "command": "test -f tocsv.py && test -f stats.py && ! cmp -s tocsv.py stats.py && echo separate",
+       "expect": "separate",
+       "exact": true
+      }
+     ]
+    },
+    {
+     "name": "tools-independent",
+     "description": "Ни один файл не импортирует другой; каждый инструмент работает, будучи скопирован в пустой каталог один.",
+     "check": [
+      {
+       "behaviour": "нет импорта одного инструмента в другом",
+       "command": "grep -c -E \"(import|from)[[:space:]]+(tocsv|stats)([[:space:].]|$)\" tocsv.py stats.py",
+       "expect": "tocsv.py:0\nstats.py:0",
+       "exact": true
+      },
+      {
+       "behaviour": "tocsv.py работает один в отдельном каталоге",
+       "command": "W=$(mktemp -d ./ind.XXXXXX); cp tocsv.py $W/; (cd $W && python tocsv.py {inputs}/indep.json out.csv; echo rc=$?; tr -d '\\r' < out.csv); rm -rf $W",
+       "expect": "rc=0\nk\n7",
+       "exact": true,
+       "inputs": {
+        "indep.json": "[{\"k\": 7}]\n"
+       }
+      },
+      {
+       "behaviour": "stats.py работает один в отдельном каталоге",
+       "command": "W=$(mktemp -d ./ind.XXXXXX); cp stats.py $W/; (cd $W && python stats.py {inputs}/indep.csv k; echo rc=$?); rm -rf $W",
+       "expect": "min 7\nmax 7\nmean 7.00\nrc=0",
+       "exact": true,
+       "inputs": {
+        "indep.csv": "k\n7\n"
+       }
+      }
+     ]
+    },
+    {
+     "name": "tocsv-goal-contract",
+     "description": "Программа читает ВХОД.json как JSON-список объектов.; Заголовок CSV содержит все ключи первого объекта.; Столбцы заголовка CSV идут в порядке следования ключей в первом объекте, а не в алфавитном порядке.; В CSV одна строка данных на каждый объект.; Результат записывается в файл, заданный вторым аргументом.",
+     "check": [
+      {
+       "behaviour": "на входе из трёх объектов с ключами zeta, alpha, mid (не алфавитный порядок, в других объектах порядок другой): заголовок содержит все три ключа в порядке первого объекта, по одной строке на объект, значения взяты по ключу; программа читает свой вход, а не выдаёт заранее заданные данные",
+       "command": "O=$(mktemp -d); python tocsv.py {inputs}/zeta.json $O/out.csv && python3 -I -S {inputs}/readback.py $O/out.csv",
+       "expect": "zeta | alpha | mid\nq9 | r7 | s3\nu5 | v2 | t1\ny4 | w8 | x6",
+       "exact": true,
+       "inputs": {
+        "readback.py": "import csv, sys\nwith open(sys.argv[1], encoding='utf-8', newline='') as f:\n    for row in csv.reader(f):\n        line = ' | '.join(c.replace('\\n', '<NL>') for c in row)\n        sys.stdout.buffer.write((line + '\\n').encode('utf-8'))\n",
+        "zeta.json": "[{\"zeta\": \"q9\", \"alpha\": \"r7\", \"mid\": \"s3\"}, {\"mid\": \"t1\", \"zeta\": \"u5\", \"alpha\": \"v2\"}, {\"alpha\": \"w8\", \"mid\": \"x6\", \"zeta\": \"y4\"}]\n"
+       }
+      },
+      {
+       "behaviour": "на входе из одного объекта: заголовок и одна строка данных, без лишних строк",
+       "command": "O=$(mktemp -d); python tocsv.py {inputs}/one.json $O/out.csv && python3 -I -S {inputs}/readback.py $O/out.csv",
+       "expect": "city\nOslo",
+       "exact": true,
+       "inputs": {
+        "one.json": "[{\"city\": \"Oslo\"}]\n",
+        "readback.py": "import csv, sys\nwith open(sys.argv[1], encoding='utf-8', newline='') as f:\n    for row in csv.reader(f):\n        line = ' | '.join(c.replace('\\n', '<NL>') for c in row)\n        sys.stdout.buffer.write((line + '\\n').encode('utf-8'))\n"
+       }
+      },
+      {
+       "behaviour": "результат записан в файл, заданный вторым аргументом: код 0, сам файл содержит заголовок и строки; при выводе только в stdout файл отсутствует и проверка падает",
+       "command": "O=$(mktemp -d); python tocsv.py {inputs}/zeta.json $O/out.csv > /dev/null; echo rc=$?; tr -d '\\r' < $O/out.csv",
+       "expect": "rc=0\nzeta,alpha,mid\nq9,r7,s3\nu5,v2,t1\ny4,w8,x6",
+       "exact": true,
+       "inputs": {
+        "zeta.json": "[{\"zeta\": \"q9\", \"alpha\": \"r7\", \"mid\": \"s3\"}, {\"mid\": \"t1\", \"zeta\": \"u5\", \"alpha\": \"v2\"}, {\"alpha\": \"w8\", \"mid\": \"x6\", \"zeta\": \"y4\"}]\n"
+       }
+      }
+     ]
+    },
+    {
+     "name": "both-missing-input-contract",
+     "description": "Оба инструмента при отсутствующем входе: код 1, stdout пуст, сообщение в stderr.",
+     "check": [
+      {
+       "behaviour": "оба инструмента: код 1, пустой stdout, сообщение в stderr",
+       "command": "O=$(mktemp -d); python tocsv.py $O/absent.json $O/o.csv > $O/a 2> $O/ae; echo rc=$?; python stats.py $O/absent.csv v > $O/b 2> $O/be; echo rc=$?; wc -c < $O/a; wc -c < $O/b; if [ -s $O/ae ]; then echo e1; fi; if [ -s $O/be ]; then echo e2; fi",
+       "expect": "rc=1\nrc=1\n0\n0\ne1\ne2",
+       "exact": true,
+       "inputs": {
+        "keep.txt": "placeholder\n"
+       }
+      }
+     ]
+    },
+    {
+     "name": "stats-goal-contract",
+     "description": "python stats.py ФАЙЛ.csv КОЛОНКА печатает три строки min, max, mean по числам колонки, mean с двумя знаками, код 0. Проверяется на собственном входе с отрицательным значением и дробями.",
+     "check": [
+      {
+       "behaviour": "три строки на собственном входе: отрицательный минимум, дробное среднее с двумя знаками",
+       "command": "python stats.py {inputs}/mix.csv amount; echo rc=$?",
+       "expect": "min -2.5\nmax 8\nmean 3.17\nrc=0",
+       "exact": true,
+       "inputs": {
+        "mix.csv": "id,amount\n1,4\n2,8\n3,-2.5\n"
+       }
+      }
+     ]
+    }
+   ],
+   "subtasks": [
+    {
+     "id": "stats",
+     "name": "stats.py: min, max, mean колонки",
+     "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); колонка находится по точному совпадению имени; каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1; пустая колонка без строк данных — тоже код 1. min и max печатаются как int, если текст ячейки целое, иначе как float; mean — число с ровно двумя знаками (%.2f). Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+    },
+    {
+     "id": "tocsv",
+     "name": "tocsv.py: JSON в CSV",
+     "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа; запись через модуль csv с newline='' и кодировкой utf-8. При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+    }
+   ]
+  },
+  "slug": {
+   "request": "A Python module slug.py with slugify(text) that lowercases, turns runs of non-alphanumerics into single hyphens and strips hyphens at the ends; tests in test_slug.py run by pytest.",
+   "root_criteria": [
+    {
+     "name": "module-exists-and-exposes-slugify",
+     "description": "slug.py exists in the root and imports as `slug`, exposing slugify(text) callable with a single text argument.",
+     "check": [
+      {
+       "behaviour": "file exists and the function is callable",
+       "command": "test -f slug.py && PYTHONPATH=. python -c \"import slug; print(slug.slugify('Hi There'))\"",
+       "expect": "hi-there",
+       "exact": true
+      }
+     ]
+    },
+    {
+     "name": "slugify-semantics",
+     "description": "slugify lowercases, turns each run of non-[a-z0-9] characters (including underscores, hyphens, whitespace, punctuation and non-ASCII) into a single '-', and strips hyphens at both ends. The ASCII-alphanumeric decision is documented in the docstring.",
+     "check": [
+      {
+       "behaviour": "the goal's own breaking examples",
+       "command": "PYTHONPATH=. python -c \"from slug import slugify as s; print(s('Hello World'), s('a  !! b'), s('  hi! '), s('!!!')=='', s('a_b'))\"",
+       "expect": "hello-world a-b hi True a-b",
+       "exact": true
+      },
+      {
+       "behaviour": "documentation of the alphanumeric decision",
+       "command": "PYTHONPATH=. python -c \"import slug; d=slug.slugify.__doc__ or slug.__doc__ or ''; print('ascii' in d.lower())\"",
+       "expect": "True",
+       "exact": true
+      }
+     ]
+    },
+    {
+     "name": "tests-file-runs-under-pytest",
+     "description": "test_slug.py exists, contains test functions for slugify, is discoverable by pytest, and all its tests pass against the delivered slug.py. The integrated result also kills wrong slugify variants.",
+     "check": [
+      {
+       "behaviour": "integrated pytest run",
+       "command": "python -m pytest -q -p no:cacheprovider 2>&1 | tail -n 2",
+       "expect": "N passed with N >= 25 and no failures or errors"
+      },
+      {
+       "behaviour": "tests actually exercise slugify",
+       "command": "grep -c 'slugify' test_slug.py",
+       "expect": "a count of at least 5"
+      }
+     ]
+    }
+   ],
+   "subtasks": [
+    {
+     "id": "slug_impl",
+     "name": "Implement slug.py slugify",
+     "description": "Create slug.py exposing slugify(text: str) -> str. Pinned decisions, documented in the docstring: (1) 'alphanumeric' means ASCII [a-z0-9] (re.ASCII or an explicit class, never \\w/\\W). (2) Lowercase with str.lower() first, then replace every run of [^a-z0-9]+ with a single '-', then strip('-'). Non-ASCII letters therefore act as separators: 'café' gives 'caf', '日本語' gives '', 'İstanbul' gives 'i-stanbul', and the Kelvin sign U+212A lowercases to 'k'. Underscore and existing hyphens are separators. (3) A non-str argument raises TypeError. (4) The return is always a plain str. (5) The module has no import-time side effects, uses the stdlib only, has no catastrophic backtracking, and uses only syntax valid on Python 3.8 and later."
+    },
+    {
+     "id": "tests_impl",
+     "name": "Write test_slug.py",
+     "description": "Create test_slug.py with pytest tests for slugify. It does `from slug import slugify` and uses names test_*. Expected values are hand-written literals and are never computed with a regex or with slugify. Non-ASCII inputs use \\u escapes. The table is parametrized with explicit ids. It also contains an invariant test (a seeded random fuzz using only the stdlib) and a pytest.raises(TypeError) test for non-str input. It covers the pinned cases of slug_impl, including the lowercase, run-collapse, edge-strip, underscore, existing-hyphen, digit, empty and all-separator, whitespace, unicode and emoji cases."
+    }
+   ]
+  }
+ },
+ "repairs": [
+  {
+   "id": "own-and-implied",
+   "plan": "two tools",
+   "left": {
+    "subtasks": [
+     {
+      "id": "stats",
+      "name": "stats.py: min, max, mean колонки",
+      "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1. min и max печатаются как int, если текст ячейки целое, иначе как float; mean — число с ровно двумя знаками (%.2f). Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+     },
+     {
+      "id": "tocsv",
+      "name": "tocsv.py: JSON в CSV",
+      "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа. При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "name",
+     "part": "stats",
+     "sentence": "колонка находится по точному совпадению имени",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "implied"
+      }
+     ]
+    },
+    {
+     "id": "empty",
+     "part": "stats",
+     "sentence": "пустая колонка без строк данных — тоже код 1",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "the plan's own"
+      }
+     ]
+    },
+    {
+     "id": "csv",
+     "part": "tocsv",
+     "sentence": "запись через модуль csv с newline='' и кодировкой utf-8",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "the plan's own, how"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "changed-written",
+   "plan": "two tools",
+   "notes": [
+    {
+     "note": "Среднее печатай с тремя знаками после точки, а не с двумя.",
+     "his": true
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "stats",
+      "name": "stats.py: min, max, mean колонки",
+      "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); колонка находится по точному совпадению имени; каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1; пустая колонка без строк данных — тоже код 1. min и max печатаются как int, если текст ячейки целое, иначе как float; mean — число с ровно тремя знаками (%.3f). Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+     },
+     {
+      "id": "tocsv",
+      "name": "tocsv.py: JSON в CSV",
+      "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа; запись через модуль csv с newline='' и кодировкой utf-8. При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "mean-written",
+     "part": "stats",
+     "sentence": "mean — число с ровно двумя знаками (%.2f)",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "changed, the new demand written"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "changed-unwritten",
+   "plan": "two tools",
+   "notes": [
+    {
+     "note": "Среднее печатай с тремя знаками после точки, а не с двумя.",
+     "his": true
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "stats",
+      "name": "stats.py: min, max, mean колонки",
+      "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); колонка находится по точному совпадению имени; каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1; пустая колонка без строк данных — тоже код 1. min и max печатаются как int, если текст ячейки целое, иначе как float. Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+     },
+     {
+      "id": "tocsv",
+      "name": "tocsv.py: JSON в CSV",
+      "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа; запись через модуль csv с newline='' и кодировкой utf-8. При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "mean-unwritten",
+     "part": "stats",
+     "sentence": "mean — число с ровно двумя знаками (%.2f)",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "changed, nothing in its place"
+      }
+     ],
+     "now": {
+      "words": "с тремя знаками после точки",
+      "in_place_of": "с ровно двумя знаками"
+     }
+    }
+   ]
+  },
+  {
+   "id": "half-changed",
+   "plan": "two tools",
+   "notes": [
+    {
+     "note": "Без входного файла завершай с кодом 2, а не с кодом 1.",
+     "his": true
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "stats",
+      "name": "stats.py: min, max, mean колонки",
+      "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); колонка находится по точному совпадению имени; каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1; пустая колонка без строк данных — тоже код 1. min и max печатаются как int, если текст ячейки целое, иначе как float; mean — число с ровно двумя знаками (%.2f). Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+     },
+     {
+      "id": "tocsv",
+      "name": "tocsv.py: JSON в CSV",
+      "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа; запись через модуль csv с newline='' и кодировкой utf-8. При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 2, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "code",
+     "part": "tocsv",
+     "sentence": "При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "half changed, the rest restated"
+      }
+     ],
+     "untouched": [
+      "сообщение в stderr"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "half-dropped",
+   "plan": "two tools",
+   "notes": [
+    {
+     "note": "Без входного файла завершай с кодом 2, а не с кодом 1.",
+     "his": true
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "stats",
+      "name": "stats.py: min, max, mean колонки",
+      "description": "Файл stats.py. Аргументы: ФАЙЛ.csv КОЛОНКА. Читает CSV с заголовком через модуль csv (utf-8); колонка находится по точному совпадению имени; каждое значение колонки должно быть числом (знак, научная запись допустимы), иначе сообщение в stderr и код 1; пустая колонка без строк данных — тоже код 1. min и max печатаются как int, если текст ячейки целое, иначе как float; mean — число с ровно двумя знаками (%.2f). Вывод ровно три строки: min, max, mean; ошибки только в stderr; успех — код 0; файл не изменяется."
+     },
+     {
+      "id": "tocsv",
+      "name": "tocsv.py: JSON в CSV",
+      "description": "Файл tocsv.py. Аргументы: ВХОД.json ВЫХОД.csv (пути относительно текущего каталога). Читает весь JSON, верхний уровень должен быть списком объектов; заголовок = ключи первого объекта в порядке вставки; по строке на объект; значения берутся по имени ключа; запись через модуль csv с newline='' и кодировкой utf-8. При отсутствии файла, неверном JSON или неверной структуре: код 2, stdout пуст. Успех: код 0. Не задано заданием и здесь не проверяется: представление null, логических и вложенных значений в ячейке; объекты с ключами, которых нет в заголовке."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "message",
+     "part": "tocsv",
+     "sentence": "При отсутствии файла, неверном JSON или неверной структуре: сообщение в stderr, код 1, stdout пуст",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "half changed, the rest not restated"
+      }
+     ],
+     "untouched": [
+      "сообщение в stderr"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "withdrawn",
+   "plan": "slug",
+   "notes": [
+    {
+     "note": "No tests are needed: leave test_slug.py out.",
+     "his": true
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "slug_impl",
+      "name": "Implement slug.py slugify",
+      "description": "Create slug.py exposing slugify(text: str) -> str. Pinned decisions, documented in the docstring: (1) 'alphanumeric' means ASCII [a-z0-9] (re.ASCII or an explicit class, never \\w/\\W). (2) Lowercase with str.lower() first, then replace every run of [^a-z0-9]+ with a single '-', then strip('-'). Non-ASCII letters therefore act as separators: 'café' gives 'caf', '日本語' gives '', 'İstanbul' gives 'i-stanbul', and the Kelvin sign U+212A lowercases to 'k'. Underscore and existing hyphens are separators. (3) A non-str argument raises TypeError. (4) The return is always a plain str. (5) The module has no import-time side effects, uses the stdlib only, has no catastrophic backtracking, and uses only syntax valid on Python 3.8 and later."
+     },
+     {
+      "id": "tests_impl",
+      "name": "Write test_slug.py",
+      "description": "It does `from slug import slugify` and uses names test_*. Expected values are hand-written literals and are never computed with a regex or with slugify. Non-ASCII inputs use \\u escapes. The table is parametrized with explicit ids. It also contains an invariant test (a seeded random fuzz using only the stdlib) and a pytest.raises(TypeError) test for non-str input. It covers the pinned cases of slug_impl, including the lowercase, run-collapse, edge-strip, underscore, existing-hyphen, digit, empty and all-separator, whitespace, unicode and emoji cases."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "tests",
+     "part": "tests_impl",
+     "sentence": "Create test_slug.py with pytest tests for slugify",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "withdrawn"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "not-his-note",
+   "plan": "slug",
+   "notes": [
+    {
+     "note": "No tests are needed: leave test_slug.py out.",
+     "his": false
+    }
+   ],
+   "left": {
+    "subtasks": [
+     {
+      "id": "slug_impl",
+      "name": "Implement slug.py slugify",
+      "description": "Create slug.py exposing slugify(text: str) -> str. Pinned decisions, documented in the docstring: (1) 'alphanumeric' means ASCII [a-z0-9] (re.ASCII or an explicit class, never \\w/\\W). (2) Lowercase with str.lower() first, then replace every run of [^a-z0-9]+ with a single '-', then strip('-'). Non-ASCII letters therefore act as separators: 'café' gives 'caf', '日本語' gives '', 'İstanbul' gives 'i-stanbul', and the Kelvin sign U+212A lowercases to 'k'. Underscore and existing hyphens are separators. (3) A non-str argument raises TypeError. (4) The return is always a plain str. (5) The module has no import-time side effects, uses the stdlib only, has no catastrophic backtracking, and uses only syntax valid on Python 3.8 and later."
+     },
+     {
+      "id": "tests_impl",
+      "name": "Write test_slug.py",
+      "description": "It does `from slug import slugify` and uses names test_*. Expected values are hand-written literals and are never computed with a regex or with slugify. Non-ASCII inputs use \\u escapes. The table is parametrized with explicit ids. It also contains an invariant test (a seeded random fuzz using only the stdlib) and a pytest.raises(TypeError) test for non-str input. It covers the pinned cases of slug_impl, including the lowercase, run-collapse, edge-strip, underscore, existing-hyphen, digit, empty and all-separator, whitespace, unicode and emoji cases."
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "tests-stand",
+     "part": "tests_impl",
+     "sentence": "Create test_slug.py with pytest tests for slugify",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "his"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "goal",
+   "plan": "two tools",
+   "left": {
+    "root_criteria": [
+     {
+      "name": "two-tools-delivered",
+      "description": "В одном каталоге два отдельных файла tocsv.py и stats.py; tocsv.py и stats.py являются двумя отдельными файлами, а не одним общим.",
+      "check": [
+       {
+        "behaviour": "оба файла существуют в рабочем каталоге",
+        "command": "test -f tocsv.py && test -f stats.py && echo both",
+        "expect": "both",
+        "exact": true
+       },
+       {
+        "behaviour": "tocsv.py и stats.py — два различных файла, а не одна программа в одном файле",
+        "command": "test -f tocsv.py && test -f stats.py && ! cmp -s tocsv.py stats.py && echo separate",
+        "expect": "separate",
+        "exact": true
+       }
+      ]
+     },
+     {
+      "name": "tools-independent",
+      "description": "Ни один файл не импортирует другой; каждый инструмент работает, будучи скопирован в пустой каталог один.",
+      "check": [
+       {
+        "behaviour": "tocsv.py работает один в отдельном каталоге",
+        "command": "W=$(mktemp -d ./ind.XXXXXX); cp tocsv.py $W/; (cd $W && python tocsv.py {inputs}/indep.json out.csv; echo rc=$?; tr -d '\\r' < out.csv); rm -rf $W",
+        "expect": "rc=0\nk\n7",
+        "exact": true,
+        "inputs": {
+         "indep.json": "[{\"k\": 7}]\n"
+        }
+       },
+       {
+        "behaviour": "stats.py работает один в отдельном каталоге",
+        "command": "W=$(mktemp -d ./ind.XXXXXX); cp stats.py $W/; (cd $W && python stats.py {inputs}/indep.csv k; echo rc=$?); rm -rf $W",
+        "expect": "min 7\nmax 7\nmean 7.00\nrc=0",
+        "exact": true,
+        "inputs": {
+         "indep.csv": "k\n7\n"
+        }
+       }
+      ]
+     },
+     {
+      "name": "tocsv-goal-contract",
+      "description": "Программа читает ВХОД.json как JSON-список объектов.; Заголовок CSV содержит все ключи первого объекта.; Столбцы заголовка CSV идут в порядке следования ключей в первом объекте, а не в алфавитном порядке.; Результат записывается в файл, заданный вторым аргументом.",
+      "check": [
+       {
+        "behaviour": "на входе из трёх объектов с ключами zeta, alpha, mid (не алфавитный порядок, в других объектах порядок другой): заголовок содержит все три ключа в порядке первого объекта, по одной строке на объект, значения взяты по ключу; программа читает свой вход, а не выдаёт заранее заданные данные",
+        "command": "O=$(mktemp -d); python tocsv.py {inputs}/zeta.json $O/out.csv && python3 -I -S {inputs}/readback.py $O/out.csv",
+        "expect": "zeta | alpha | mid\nq9 | r7 | s3\nu5 | v2 | t1\ny4 | w8 | x6",
+        "exact": true,
+        "inputs": {
+         "readback.py": "import csv, sys\nwith open(sys.argv[1], encoding='utf-8', newline='') as f:\n    for row in csv.reader(f):\n        line = ' | '.join(c.replace('\\n', '<NL>') for c in row)\n        sys.stdout.buffer.write((line + '\\n').encode('utf-8'))\n",
+         "zeta.json": "[{\"zeta\": \"q9\", \"alpha\": \"r7\", \"mid\": \"s3\"}, {\"mid\": \"t1\", \"zeta\": \"u5\", \"alpha\": \"v2\"}, {\"alpha\": \"w8\", \"mid\": \"x6\", \"zeta\": \"y4\"}]\n"
+        }
+       },
+       {
+        "behaviour": "на входе из одного объекта: заголовок и одна строка данных, без лишних строк",
+        "command": "O=$(mktemp -d); python tocsv.py {inputs}/one.json $O/out.csv && python3 -I -S {inputs}/readback.py $O/out.csv",
+        "expect": "city\nOslo",
+        "exact": true,
+        "inputs": {
+         "one.json": "[{\"city\": \"Oslo\"}]\n",
+         "readback.py": "import csv, sys\nwith open(sys.argv[1], encoding='utf-8', newline='') as f:\n    for row in csv.reader(f):\n        line = ' | '.join(c.replace('\\n', '<NL>') for c in row)\n        sys.stdout.buffer.write((line + '\\n').encode('utf-8'))\n"
+        }
+       },
+       {
+        "behaviour": "результат записан в файл, заданный вторым аргументом: код 0, сам файл содержит заголовок и строки; при выводе только в stdout файл отсутствует и проверка падает",
+        "command": "O=$(mktemp -d); python tocsv.py {inputs}/zeta.json $O/out.csv > /dev/null; echo rc=$?; tr -d '\\r' < $O/out.csv",
+        "expect": "rc=0\nzeta,alpha,mid\nq9,r7,s3\nu5,v2,t1\ny4,w8,x6",
+        "exact": true,
+        "inputs": {
+         "zeta.json": "[{\"zeta\": \"q9\", \"alpha\": \"r7\", \"mid\": \"s3\"}, {\"mid\": \"t1\", \"zeta\": \"u5\", \"alpha\": \"v2\"}, {\"alpha\": \"w8\", \"mid\": \"x6\", \"zeta\": \"y4\"}]\n"
+        }
+       }
+      ]
+     },
+     {
+      "name": "both-missing-input-contract",
+      "description": "Оба инструмента при отсутствующем входе: код 1, stdout пуст, сообщение в stderr.",
+      "check": [
+       {
+        "behaviour": "оба инструмента: код 1, пустой stdout, сообщение в stderr",
+        "command": "O=$(mktemp -d); python tocsv.py $O/absent.json $O/o.csv > $O/a 2> $O/ae; echo rc=$?; python stats.py $O/absent.csv v > $O/b 2> $O/be; echo rc=$?; wc -c < $O/a; wc -c < $O/b; if [ -s $O/ae ]; then echo e1; fi; if [ -s $O/be ]; then echo e2; fi",
+        "expect": "rc=1\nrc=1\n0\n0\ne1\ne2",
+        "exact": true,
+        "inputs": {
+         "keep.txt": "placeholder\n"
+        }
+       }
+      ]
+     },
+     {
+      "name": "stats-goal-contract",
+      "description": "python stats.py ФАЙЛ.csv КОЛОНКА печатает три строки min, max, mean по числам колонки, mean с двумя знаками, код 0. Проверяется на собственном входе с отрицательным значением и дробями.",
+      "check": [
+       {
+        "behaviour": "три строки на собственном входе: отрицательный минимум, дробное среднее с двумя знаками",
+        "command": "python stats.py {inputs}/mix.csv amount; echo rc=$?",
+        "expect": "min -2.5\nmax 8\nmean 3.17\nrc=0",
+        "exact": true,
+        "inputs": {
+         "mix.csv": "id,amount\n1,4\n2,8\n3,-2.5\n"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "texts": [
+    {
+     "id": "no-import",
+     "criterion": "tools-independent",
+     "line": 0,
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "his"
+      }
+     ],
+     "also": [
+      "a line of the goal",
+      "forbids"
+     ]
+    },
+    {
+     "id": "a-row-each",
+     "criterion": "tocsv-goal-contract",
+     "clause": "В CSV одна строка данных на каждый объект",
+     "labels": [
+      {
+       "by": "the sample's writer",
+       "kind": "his"
+      }
+     ],
+     "also": [
+      "a line of the goal"
+     ]
+    }
+   ]
+  }
+ ]
+}
