@@ -722,8 +722,8 @@ def work(verb: str, out: dict, args: dict, me=None) -> Answer:
         return a
     if out.get("writing"):
         return move(verb, out, args, me)
-    if out.get("path") and out.get("root_id", "") is None:
-        return plan(verb, out, args, me)
+    if out.get("path") and out.get("root_id", "") is None or out.get("yours") and out.get("text"):
+        return plan(verb, out, args, me)    # …a plan left to the agent (`yours_to_write`): its text to fill, nothing accepted
     failed = out.get("failed_criteria") or []
     open_n = out.get("open_count", len(out.get("open_findings") or ()))
     parts = out.get("subtasks") if isinstance(out, dict) else out
